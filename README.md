@@ -152,6 +152,24 @@ Useful URLs:
 - Backend health: http://localhost:8000/health
 - Frontend: http://localhost:5173
 
+## Production Hardening Preview
+
+The default stack remains development-oriented. For a production-like academic deployment, copy
+`backend\.env.production.example` to a private environment file and set a non-wildcard
+`BACKEND_CORS_ORIGINS` plus an `API_ACCESS_TOKEN` of at least 32 characters before using
+`APP_ENV=production`.
+
+Run the production image targets with:
+
+```powershell
+$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+docker compose -f docker-compose.prod.yml up --build
+```
+
+The production overlay serves the compiled React dashboard through Nginx on http://localhost:8080,
+proxies `/api/*` and `/health*` to the backend, uses structured JSON backend logs, and exposes
+separate liveness (`/health/live`) and readiness (`/health/ready`) endpoints for orchestration.
+
 ## Safe Sample Videos
 
 List approved academic sample sources:
@@ -245,6 +263,12 @@ Inspect YOLO image/label pairing, class distribution, and normalized bounding-bo
 & .\.venv\Scripts\python.exe tools\inspect_yolo_dataset.py "data\external\amad\augmented-downsampled\extracted\Augmented Downsampled Dataset"
 ```
 
+Use `--json` when archiving QA output with an experiment run. The JSON report includes the dataset
+root, generation timestamp, split image/label pairing, valid label row counts, per-class counts,
+and conservative category rollups. AMAD classes are mapped only to `vehicle_like`, `person_like`,
+or `unknown_object`; this metadata is for evidence review and human analyst support only, with no
+targeting, engagement, weapon, or harm guidance.
+
 Current verified split counts:
 
 | Split | Images | Labels |
@@ -300,4 +324,19 @@ images, labels, split archives, model weights, or derived training artifacts.
 ## Safety Boundary
 
 This prototype is for simulated, synthetic, or public data only. It is designed for evidence-grounded analyst assistance and human review, not operational targeting or autonomous decision-making.
+
+## Compact Verification Matrix
+
+Run these lightweight gates before merging multi-agent MVP workstreams:
+
+```powershell
+& .\.venv\Scripts\python.exe scripts\check_dataset_qa.py --root .
+& .\.venv\Scripts\python.exe scripts\check_safety_boundary.py --root .
+& .\.venv\Scripts\python.exe scripts\check_mvp_evidence_matrix.py --root .
+```
+
+The evidence matrix requires Phase 1-10 backend, frontend, and test evidence to pass, including
+RTSP 3-5 feed readiness, 24h local retention, movement/tracked-object persistence, and the live
+multi-drone dashboard grid. Merge readiness also requires the existing backend tests and frontend
+build/lint to pass, with no committed dataset/media payloads or operational targeting guidance.
 

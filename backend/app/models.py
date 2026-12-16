@@ -54,6 +54,12 @@ class VideoSource(Base):
     operator_interactions: Mapped[list["OperatorAssistantInteraction"]] = relationship(
         back_populates="source", cascade="all, delete-orphan"
     )
+    tracked_objects: Mapped[list["TrackedObject"]] = relationship(
+        back_populates="source", cascade="all, delete-orphan"
+    )
+    movement_events: Mapped[list["MovementEvent"]] = relationship(
+        back_populates="source", cascade="all, delete-orphan"
+    )
 
 
 class VideoFrame(Base):
@@ -131,6 +137,106 @@ class VisualObservation(Base):
     frame: Mapped[VideoFrame] = relationship(back_populates="observations")
     annotations: Mapped[list["AnalystAnnotation"]] = relationship(
         back_populates="observation", cascade="all, delete-orphan"
+    )
+    started_movement_events: Mapped[list["MovementEvent"]] = relationship(
+        back_populates="start_observation",
+        foreign_keys="MovementEvent.start_observation_id",
+    )
+    ended_movement_events: Mapped[list["MovementEvent"]] = relationship(
+        back_populates="end_observation",
+        foreign_keys="MovementEvent.end_observation_id",
+    )
+
+
+class TrackedObject(Base):
+    __tablename__ = "tracked_objects"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    source_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("video_sources.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    first_observation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("visual_observations.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    latest_observation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("visual_observations.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    observation_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    verification_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="unverified"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    source: Mapped[VideoSource] = relationship(back_populates="tracked_objects")
+    first_observation: Mapped[VisualObservation | None] = relationship(
+        foreign_keys=[first_observation_id]
+    )
+    latest_observation: Mapped[VisualObservation | None] = relationship(
+        foreign_keys=[latest_observation_id]
+    )
+    movement_events: Mapped[list["MovementEvent"]] = relationship(back_populates="tracked_object")
+
+
+class MovementEvent(Base):
+    __tablename__ = "movement_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    source_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("video_sources.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    tracked_object_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tracked_objects.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    start_observation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("visual_observations.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    end_observation_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("visual_observations.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    start_timestamp_seconds: Mapped[float] = mapped_column(Float, index=True, nullable=False)
+    end_timestamp_seconds: Mapped[float] = mapped_column(Float, index=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="movement_candidate"
+    )
+    pixel_distance: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    bbox_delta_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    verification_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="unverified"
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    source: Mapped[VideoSource] = relationship(back_populates="movement_events")
+    tracked_object: Mapped[TrackedObject | None] = relationship(back_populates="movement_events")
+    start_observation: Mapped[VisualObservation | None] = relationship(
+        back_populates="started_movement_events",
+        foreign_keys=[start_observation_id],
+    )
+    end_observation: Mapped[VisualObservation | None] = relationship(
+        back_populates="ended_movement_events",
+        foreign_keys=[end_observation_id],
     )
 
 

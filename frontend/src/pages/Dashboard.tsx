@@ -18,6 +18,7 @@ import { AgentDraftPanel } from "../components/AgentDraftPanel";
 import { AnalystReviewPanel } from "../components/AnalystReviewPanel";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { DetectionSummaryPanel } from "../components/DetectionSummaryPanel";
+import { LiveFeedGrid } from "../components/LiveFeedGrid";
 import { OperatorAssistantPanel } from "../components/OperatorAssistantPanel";
 import { ProcessingJobsPanel } from "../components/ProcessingJobsPanel";
 import { ReportPanel } from "../components/ReportPanel";
@@ -128,7 +129,7 @@ export function Dashboard() {
 
       <section className="panel-grid">
         <article className="panel">
-          <h2>Register a local video source</h2>
+          <h2>Register a video source</h2>
           <SourceRegistrationForm onSubmit={handleCreateSource} />
         </article>
         <article className="panel">
@@ -139,6 +140,10 @@ export function Dashboard() {
             recommendations.
           </p>
         </article>
+      </section>
+
+      <section className="panel full-width-panel">
+        <LiveFeedGrid sources={sources} onStart={handleStartSource} onStop={handleStopSource} />
       </section>
 
       <section className="panel full-width-panel">

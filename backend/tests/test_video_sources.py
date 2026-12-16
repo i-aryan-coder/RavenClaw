@@ -13,7 +13,9 @@ from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
+from app.models import VideoFrame, VideoSource, utc_now
 from app.services import frame_extractor
+from app.services.frame_extractor import RtspFrameSample
 
 
 @pytest.fixture()
@@ -28,10 +30,15 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "frame_output_root", str(tmp_path / "frames"))
+    monkeypatch.setattr(settings, "rtsp_reconnect_attempts", 2)
+    monkeypatch.setattr(settings, "rtsp_reconnect_delay_seconds", 0)
+    monkeypatch.setattr(settings, "rtsp_max_frames_per_run", 2)
     monkeypatch.setattr(frame_extractor, "SessionLocal", testing_session)
+    monkeypatch.setattr(frame_extractor.time, "sleep", lambda _: None)
 
     app = FastAPI()
     app.include_router(video_sources_router, prefix="/api")
+    app.state.testing_session = testing_session
 
     def override_get_db() -> Session:
         db = testing_session()
@@ -50,6 +57,17 @@ def create_tiny_video(path: Path) -> None:
         frame = np.full((32, 32, 3), frame_index * 20, dtype=np.uint8)
         writer.write(frame)
     writer.release()
+
+
+class FakeRtspCapture:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def read(self) -> RtspFrameSample:
+        return RtspFrameSample(payload=b"jpeg bytes", width=64, height=48)
+
+    def close(self) -> None:
+        self.closed = True
 
 
 def test_create_source_requires_existing_file(client: TestClient) -> None:
@@ -88,4 +106,150 @@ def test_create_source_and_extract_frames(client: TestClient, tmp_path: Path) ->
     frames_response = client.get(f"/api/video-sources/{source_id}/frames")
     assert frames_response.status_code == 200
     assert len(frames_response.json()["items"]) > 0
+
+
+def test_create_source_accepts_five_rtsp_sources(client: TestClient) -> None:
+    created_ids = []
+    for index in range(5):
+        response = client.post(
+            "/api/video-sources",
+            json={
+                "name": f"Drone {index}",
+                "source_type": "rtsp",
+                "uri": f"rtsp://example.test/drone-{index}",
+                "frame_sample_rate": 2,
+            },
+        )
+
+        assert response.status_code == 201
+        payload = response.json()
+        assert payload["source_type"] == "rtsp"
+        assert payload["status"] == "registered"
+        assert payload["frame_sample_rate"] == 2
+        created_ids.append(payload["id"])
+
+    list_response = client.get("/api/video-sources")
+
+    assert list_response.status_code == 200
+    assert {item["id"] for item in list_response.json()["items"]} == set(created_ids)
+
+
+def test_rtsp_start_samples_latest_frame_and_updates_status(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture = FakeRtspCapture()
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", lambda _: capture)
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "North", "source_type": "rtsp", "uri": "rtsp://example.test/north"},
+    )
+    source_id = create_response.json()["id"]
+
+    start_response = client.post(f"/api/video-sources/{source_id}/start")
+    source_response = client.get(f"/api/video-sources/{source_id}")
+    latest_response = client.get(f"/api/video-sources/{source_id}/frames/latest")
+
+    assert start_response.status_code == 200
+    assert source_response.json()["status"] == "completed"
+    assert source_response.json()["extracted_frame_count"] == 2
+    assert latest_response.status_code == 200
+    assert latest_response.json()["frame_index"] == 1
+    assert capture.closed is True
+
+
+def test_rtsp_restart_uses_max_frames_per_run(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captures = [FakeRtspCapture(), FakeRtspCapture()]
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", lambda _: captures.pop(0))
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "Restart", "source_type": "rtsp", "uri": "rtsp://example.test/restart"},
+    )
+    source_id = create_response.json()["id"]
+
+    first_response = client.post(f"/api/video-sources/{source_id}/start")
+    second_response = client.post(f"/api/video-sources/{source_id}/start")
+    frames_response = client.get(f"/api/video-sources/{source_id}/frames")
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    assert [frame["frame_index"] for frame in frames_response.json()["items"]] == [0, 1, 2, 3]
+
+
+def test_rtsp_reconnect_limit_sets_explicit_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_capture(_: VideoSource) -> FakeRtspCapture:
+        raise OSError("camera unavailable")
+
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", failing_capture)
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "East", "source_type": "rtsp", "uri": "rtsp://example.test/east"},
+    )
+    source_id = create_response.json()["id"]
+
+    response = client.post(f"/api/video-sources/{source_id}/start")
+    source_response = client.get(f"/api/video-sources/{source_id}")
+
+    assert response.status_code == 200
+    assert source_response.json()["status"] == "error"
+    assert "Unable to open RTSP source" in source_response.json()["last_error"]
+
+
+def test_stop_endpoint_marks_running_rtsp_source_stopped(client: TestClient) -> None:
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "West", "source_type": "rtsp", "uri": "rtsp://example.test/west"},
+    )
+    source_id = create_response.json()["id"]
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        source = db.get(VideoSource, source_id)
+        assert source is not None
+        source.status = "running"
+        db.commit()
+
+    response = client.post(f"/api/video-sources/{source_id}/stop")
+
+    assert response.status_code == 200
+    assert response.json()["source"]["status"] == "stopped"
+    assert response.json()["message"] == "Stop requested."
+
+
+def test_rtsp_retention_prunes_frames_older_than_24h(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture = FakeRtspCapture()
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", lambda _: capture)
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "South", "source_type": "rtsp", "uri": "rtsp://example.test/south"},
+    )
+    source_id = create_response.json()["id"]
+    stale_path = tmp_path / "frames" / source_id / "stale.jpg"
+    stale_path.parent.mkdir(parents=True, exist_ok=True)
+    stale_path.write_bytes(b"old")
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        db.add(
+            VideoFrame(
+                source_id=source_id,
+                frame_index=-1,
+                timestamp_seconds=0,
+                storage_uri=str(stale_path),
+                width=1,
+                height=1,
+                created_at=utc_now().replace(year=2000),
+            )
+        )
+        db.commit()
+
+    response = client.post(f"/api/video-sources/{source_id}/start")
+    frames_response = client.get(f"/api/video-sources/{source_id}/frames")
+
+    assert response.status_code == 200
+    assert stale_path.exists() is False
+    assert [frame["frame_index"] for frame in frames_response.json()["items"]] == [0, 1]
 

@@ -373,6 +373,90 @@ def test_operator_assistant_local_backend_requires_known_evidence_citations(
     assert "known evidence IDs" in response.json()["detail"]
 
 
+def test_operator_assistant_local_backend_rejects_empty_response(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://localhost:11434")
+
+    def fake_urlopen(request: Request, timeout: float) -> object:
+        class FakeResponse:
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps({"response": ""}).encode("utf-8")
+
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fake_urlopen)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 502
+    assert "empty response" in response.json()["detail"]
+
+
+def test_operator_assistant_local_backend_requires_citations(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://localhost:11434")
+
+    def fake_urlopen(request: Request, timeout: float) -> object:
+        class FakeResponse:
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(
+                    {
+                        "response": json.dumps(
+                            {
+                                "answer": "Review the structured evidence.",
+                                "recommended_review_steps": ["Verify the evidence packet."],
+                                "response_options": ["Continue analyst review."],
+                                "uncertainty_notes": ["Human verification remains required."],
+                                "citations": [],
+                            }
+                        )
+                    }
+                ).encode("utf-8")
+
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fake_urlopen)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 502
+    assert "must include citations" in response.json()["detail"]
+
+
 def test_operator_assistant_local_backend_persists_cited_answer_and_audit(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

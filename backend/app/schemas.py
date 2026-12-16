@@ -9,6 +9,7 @@ DetectionRunStatus = Literal["queued", "running", "completed", "error"]
 ObservationCategory = Literal["vehicle_like", "person_like", "unknown_object"]
 VerificationStatus = Literal["unverified", "verified", "rejected", "needs_review"]
 ProcessingJobStatus = Literal["queued", "running", "completed", "error"]
+TrackingStatus = Literal["active", "archived"]
 
 
 class ProcessingJobRead(BaseModel):
@@ -132,6 +133,76 @@ class VisualObservationRead(BaseModel):
 
 class ObservationVerificationUpdate(BaseModel):
     verification_status: VerificationStatus
+
+
+class TrackedObjectRead(BaseModel):
+    id: str
+    source_id: str
+    category: ObservationCategory
+    label: str
+    first_observation_id: str | None
+    latest_observation_id: str | None
+    observation_count: int
+    status: TrackingStatus
+    verification_status: VerificationStatus
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TrackedObjectListResponse(BaseModel):
+    items: list[TrackedObjectRead]
+
+
+class MovementEventCreate(BaseModel):
+    start_observation_id: str
+    end_observation_id: str
+    event_type: str = Field(default="movement_candidate", max_length=80)
+    summary: str | None = Field(default=None, max_length=2000)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class MovementEventRead(BaseModel):
+    id: str
+    source_id: str
+    tracked_object_id: str | None
+    start_observation_id: str | None
+    end_observation_id: str | None
+    start_timestamp_seconds: float
+    end_timestamp_seconds: float
+    category: ObservationCategory
+    event_type: str
+    pixel_distance: float
+    bbox_delta: dict[str, float]
+    summary: str
+    verification_status: VerificationStatus
+    reviewed_by: str | None
+    review_note: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovementEventListResponse(BaseModel):
+    items: list[MovementEventRead]
+    safety_boundary: str = (
+        "Movement candidates are temporal evidence for human analyst review only; "
+        "this does not infer hostile intent or provide operational direction, autonomous action, "
+        "or use-of-force guidance."
+    )
+
+
+class MovementEventReviewUpdate(BaseModel):
+    verification_status: VerificationStatus
+    analyst_name: str = Field(min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class MovementEventActionResponse(BaseModel):
+    event: MovementEventRead
+    message: str
 
 
 class AnalystAnnotationCreate(BaseModel):

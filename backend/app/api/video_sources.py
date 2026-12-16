@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.schemas import (
     SourceActionResponse,
     VideoFrameListResponse,
+    VideoFrameRead,
     VideoSourceCreate,
     VideoSourceListResponse,
     VideoSourceRead,
@@ -16,6 +17,7 @@ from app.services.frame_extractor import extract_frames_for_source, request_stop
 from app.services.job_repository import create_processing_job, job_to_schema
 from app.services.video_repository import (
     create_video_source,
+    get_latest_video_frame,
     get_video_source,
     list_video_frames,
     list_video_sources,
@@ -59,6 +61,17 @@ def get_source_frames(
     if source is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
     return VideoFrameListResponse(items=list_video_frames(db, source_id, limit))
+
+
+@router.get("/{source_id}/frames/latest", response_model=VideoFrameRead)
+def get_latest_source_frame(source_id: str, db: DbSession) -> VideoFrameRead:
+    source = get_video_source(db, source_id)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
+    frame = get_latest_video_frame(db, source_id)
+    if frame is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video frame not found.")
+    return frame
 
 
 @router.post("/{source_id}/start", response_model=SourceActionResponse)

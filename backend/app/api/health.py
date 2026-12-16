@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.core.config import settings
@@ -14,6 +15,12 @@ class HealthResponse(BaseModel):
     database: str
 
 
+class LiveResponse(BaseModel):
+    status: str
+    app: str
+    environment: str
+
+
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     database_status = "ok" if check_database() else "unavailable"
@@ -24,4 +31,23 @@ def health() -> HealthResponse:
         environment=settings.app_env,
         database=database_status,
     )
+
+
+@router.get("/health/live", response_model=LiveResponse)
+def live() -> LiveResponse:
+    return LiveResponse(status="ok", app=settings.app_name, environment=settings.app_env)
+
+
+@router.get("/health/ready", response_model=HealthResponse)
+def ready() -> HealthResponse | JSONResponse:
+    database_status = "ok" if check_database() else "unavailable"
+    payload = HealthResponse(
+        status="ok" if database_status == "ok" else "unavailable",
+        app=settings.app_name,
+        environment=settings.app_env,
+        database=database_status,
+    )
+    if payload.status != "ok":
+        return JSONResponse(status_code=503, content=payload.model_dump())
+    return payload
 

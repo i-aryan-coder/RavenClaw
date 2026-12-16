@@ -14,6 +14,7 @@ from app.schemas import (
     VerificationStatus,
 )
 from app.services.tracking_repository import (
+    calculate_pixel_distance,
     create_movement_event,
     get_source_movement_event,
     get_source_observation,
@@ -89,6 +90,12 @@ def post_movement_event(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="End observation must be at or after the start observation timestamp.",
+        )
+    pixel_distance = calculate_pixel_distance(start_observation, end_observation)
+    if pixel_distance < payload.min_pixel_distance:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Movement candidate is below the requested minimum pixel distance.",
         )
     event = create_movement_event(db, source_id, payload, start_observation, end_observation)
     return MovementEventActionResponse(

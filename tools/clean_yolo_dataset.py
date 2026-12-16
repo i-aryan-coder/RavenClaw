@@ -5,14 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from inspect_yolo_dataset import (
+    SAFETY_GUARDRAILS,
     image_files,
     label_files,
     labels_path_for_images,
     parse_dataset_yaml,
+)
+
+CLEANING_POLICY = (
+    "Cleaned datasets are derivative local artifacts and must remain under ignored data paths.",
+    "Raw labels are not modified in place; valid rows are rewritten into output_root.",
+    "Invalid, empty, malformed, out-of-range, non-normalized, or zero-area rows are omitted.",
 )
 
 
@@ -60,10 +68,14 @@ def clean_dataset(dataset_root: Path, output_root: Path, image_mode: str) -> dic
     output_root.mkdir(parents=True, exist_ok=True)
 
     report: dict[str, Any] = {
+        "report_kind": "yolo_dataset_cleaning",
+        "generated_at": datetime.now(tz=UTC).isoformat(),
         "dataset_root": str(dataset_root),
         "output_root": str(output_root),
         "image_mode": image_mode,
         "class_names": names,
+        "safety_guardrails": list(SAFETY_GUARDRAILS),
+        "cleaning_policy": list(CLEANING_POLICY),
         "splits": {},
         "removed_labels": [],
     }
@@ -85,7 +97,7 @@ def clean_dataset(dataset_root: Path, output_root: Path, image_mode: str) -> dic
         for label in label_files(source_labels_path):
             cleaned_lines: list[str] = []
             for line_number, raw_line in enumerate(
-                label.read_text(encoding="utf-8").splitlines(), start=1
+                label.read_text(encoding="utf-8-sig").splitlines(), start=1
             ):
                 cleaned_line, reason = parse_valid_yolo_line(raw_line, len(names))
                 if cleaned_line is None:

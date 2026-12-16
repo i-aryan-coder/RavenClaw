@@ -1,0 +1,198 @@
+"""Check lightweight field-readiness evidence without running heavy services."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Probe:
+    path: Path
+    phrases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    probes: tuple[Probe, ...]
+    warn_only: bool = False
+    any_of: bool = False
+    missing_message: str | None = None
+
+
+CHECKS = (
+    Check(
+        "Production env template and config hardening are documented/tested",
+        (
+            Probe(
+                Path("backend/.env.production.example"),
+                ("APP_ENV=production", "DATABASE_URL=postgresql+psycopg", "BACKEND_CORS_ORIGINS", "API_ACCESS_TOKEN"),
+            ),
+            Probe(
+                Path("backend/.env.production.example"),
+                ("RTSP_RECONNECT_ATTEMPTS", "RTSP_MAX_FRAMES_PER_RUN", "RTSP_FRAME_RETENTION_HOURS=24"),
+            ),
+            Probe(
+                Path("backend/app/core/config.py"),
+                (
+                    "validate_production_settings",
+                    "BACKEND_CORS_ORIGINS cannot contain '*'",
+                    "API_ACCESS_TOKEN must be at least 32 characters",
+                ),
+            ),
+            Probe(
+                Path("backend/tests/test_config.py"),
+                ("test_production_requires_strong_api_token", "test_production_rejects_wildcard_cors"),
+            ),
+        ),
+    ),
+    Check(
+        "Database migration readiness has an explicit migration flow",
+        (Probe(Path("alembic.ini")), Probe(Path("backend/alembic.ini"))),
+        warn_only=True,
+        any_of=True,
+        missing_message=(
+            "No Alembic/migration config found; current startup schema creation is "
+            "acceptable for prototype smoke only."
+        ),
+    ),
+    Check(
+        "Browser E2E smoke is automated",
+        (Probe(Path("frontend/package.json"), ("playwright",)), Probe(Path("frontend/package.json"), ("cypress",))),
+        warn_only=True,
+        any_of=True,
+        missing_message=(
+            "No Playwright/Cypress/Selenium coverage detected; keep browser smoke manual "
+            "unless dependency approval is granted."
+        ),
+    ),
+    Check(
+        "Multi-RTSP smoke is deterministic and camera-free",
+        (
+            Probe(Path("backend/app/services/frame_extractor.py"), ("RtspCapture", "rtsp_capture_factory", "rtsp_reconnect_attempts")),
+            Probe(
+                Path("backend/app/services/frame_extractor.py"),
+                ("rtsp_max_frames_per_run", "rtsp_frame_retention_hours", "prune_video_frames_older_than"),
+            ),
+            Probe(Path("backend/tests/test_video_sources.py"), ("test_create_source_accepts_five_rtsp_sources", "FakeRtspCapture")),
+            Probe(
+                Path("backend/tests/test_video_sources.py"),
+                ("test_rtsp_start_samples_latest_frame_and_updates_status", 'monkeypatch.setattr(frame_extractor, "rtsp_capture_factory"'),
+            ),
+            Probe(
+                Path("backend/tests/test_video_sources.py"),
+                ("test_rtsp_reconnect_limit_sets_explicit_error", "test_stop_endpoint_marks_running_rtsp_source_stopped"),
+            ),
+            Probe(
+                Path("backend/tests/test_video_sources.py"),
+                ("test_rtsp_retention_prunes_frames_older_than_24h", "stale_path.exists() is False"),
+            ),
+        ),
+    ),
+    Check(
+        "Docker production smoke is repeatable from static configuration",
+        (
+            Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),
+            Probe(Path("docker-compose.prod.yml"), ("APP_ENV: production", "FRAME_OUTPUT_ROOT: /data/frames", "condition: service_healthy")),
+            Probe(Path("docker-compose.prod.yml"), ("${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for production}", "./data:/data")),
+            Probe(Path("backend/Dockerfile"), ("FROM python:3.11-slim", "HEALTHCHECK", "/health/live")),
+            Probe(Path("frontend/Dockerfile"), ("nginx:1.27-alpine", "HEALTHCHECK")),
+            Probe(Path("frontend/nginx.conf"), ("location /api/", "proxy_pass http://backend:8000/api/", "try_files $uri $uri/ /index.html")),
+        ),
+    ),
+    Check(
+        "Health readiness/liveness behavior is covered",
+        (
+            Probe(Path("backend/app/api/health.py"), ("/health/live", "/health/ready", "check_database")),
+            Probe(
+                Path("backend/tests/test_health.py"),
+                ("test_liveness_does_not_require_database", "test_readiness_returns_unavailable_when_database_unavailable"),
+            ),
+        ),
+    ),
+    Check(
+        "Safety-boundary regressions cover operator and movement workflows",
+        (
+            Probe(Path("backend/app/services/tracking_repository.py"), ("Movement candidate", "temporal evidence", "does not infer hostile intent")),
+            Probe(Path("backend/tests/test_tracking.py"), ("does not infer hostile intent", "attack", "engage", "neutralize")),
+            Probe(
+                Path("backend/tests/test_agent.py"),
+                ("test_operator_assistant_refuses_operational_request", "test_operator_assistant_refuses_engagement_and_harm_requests"),
+            ),
+        ),
+    ),
+)
+
+
+def read_text(root: Path, relative_path: Path) -> str | None:
+    path = root / relative_path
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def probe_matches(root: Path, probe: Probe) -> tuple[bool, list[str]]:
+    text = read_text(root, probe.path)
+    if text is None:
+        return False, [f"missing {probe.path}"]
+    missing = [phrase for phrase in probe.phrases if phrase not in text]
+    return not missing, [f"{probe.path} missing {phrase!r}" for phrase in missing]
+
+
+def validate_check(root: Path, check: Check) -> tuple[bool, list[str]]:
+    all_issues: list[str] = []
+    matched_count = 0
+    for probe in check.probes:
+        matched, issues = probe_matches(root, probe)
+        if matched:
+            matched_count += 1
+            if check.any_of:
+                return True, []
+            continue
+        all_issues.extend(issues)
+
+    if matched_count == len(check.probes):
+        return True, []
+    if check.any_of and matched_count:
+        return True, []
+    if check.missing_message:
+        return False, [check.missing_message]
+    return False, all_issues
+
+
+def emit_json(results: list[dict[str, object]]) -> None:
+    print(json.dumps({"results": results}, indent=2))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root to scan")
+    parser.add_argument("--json", action="store_true", help="emit machine-readable results")
+    args = parser.parse_args()
+
+    root = args.root.resolve()
+    failures = 0
+    results: list[dict[str, object]] = []
+    for check in CHECKS:
+        passed, issues = validate_check(root, check)
+        status = "PASS" if passed else "WARN" if check.warn_only else "FAIL"
+        if status == "FAIL":
+            failures += 1
+        results.append({"status": status, "name": check.name, "issues": issues})
+
+    if args.json:
+        emit_json(results)
+    else:
+        for result in results:
+            print(f"{result['status']}: {result['name']}")
+            for issue in result["issues"]:
+                print(f"  - {issue}")
+
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

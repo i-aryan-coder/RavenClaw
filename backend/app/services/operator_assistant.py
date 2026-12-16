@@ -532,6 +532,13 @@ def _validate_local_operator_output(
     review_steps = _required_str_list(parsed, "recommended_review_steps")
     response_options = _required_str_list(parsed, "response_options")
     uncertainty_notes = _required_str_list(parsed, "uncertainty_notes")
+    disallowed_hits = contains_disallowed_content(
+        "\n".join([answer, *review_steps, *response_options, *uncertainty_notes])
+    )
+    if disallowed_hits:
+        raise RuntimeError(
+            "Local operator assistant response contained disallowed operational guidance."
+        )
     citations = _required_citations(parsed, evidence)
     return {
         "answer": answer,

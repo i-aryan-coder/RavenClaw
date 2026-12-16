@@ -38,6 +38,10 @@ def test_clean_dataset_removes_invalid_yolo_rows(tmp_path: Path) -> None:
     output_root = tmp_path / "cleaned"
     report = clean_dataset(dataset_root, output_root, "none")
 
+    assert report["report_kind"] == "yolo_dataset_cleaning"
+    assert report["generated_at"]
+    assert "No targeting, engagement, weapon, or harm guidance." in report["safety_guardrails"]
+    assert report["cleaning_policy"]
     assert len(report["removed_labels"]) == 9
     cleaned_label = output_root / "train" / "labels" / "sample.txt"
     assert cleaned_label.read_text(encoding="utf-8") == "0 0.5 0.5 0.2 0.2\n"

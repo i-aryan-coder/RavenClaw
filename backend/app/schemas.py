@@ -159,6 +159,7 @@ class MovementEventCreate(BaseModel):
     start_observation_id: str
     end_observation_id: str
     event_type: str = Field(default="movement_candidate", max_length=80)
+    min_pixel_distance: float = Field(default=0.0, ge=0.0)
     summary: str | None = Field(default=None, max_length=2000)
     note: str | None = Field(default=None, max_length=2000)
 
@@ -174,6 +175,9 @@ class MovementEventRead(BaseModel):
     category: ObservationCategory
     event_type: str
     pixel_distance: float
+    confidence_delta: float
+    quality_score: float
+    quality_note: str
     bbox_delta: dict[str, float]
     summary: str
     verification_status: VerificationStatus

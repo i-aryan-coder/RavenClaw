@@ -88,7 +88,16 @@ def create_movement_event(
     start_observation: VisualObservation,
     end_observation: VisualObservation,
 ) -> MovementEvent:
-    pixel_distance = _pixel_distance(start_observation, end_observation)
+    existing_event = _get_existing_movement_event(
+        db, source_id, start_observation.id, end_observation.id
+    )
+    if existing_event is not None:
+        return existing_event
+
+    pixel_distance = calculate_pixel_distance(start_observation, end_observation)
+    confidence_delta = abs(end_observation.confidence - start_observation.confidence)
+    quality_score = min(start_observation.confidence, end_observation.confidence)
+    quality_note = _quality_note(start_observation, end_observation, quality_score)
     tracked_object = _get_or_create_tracked_object(
         db, source_id, start_observation, end_observation
     )
@@ -105,6 +114,9 @@ def create_movement_event(
         category=end_observation.category,
         event_type=payload.event_type,
         pixel_distance=pixel_distance,
+        confidence_delta=confidence_delta,
+        quality_score=quality_score,
+        quality_note=quality_note,
         bbox_delta_json=json.dumps(_bbox_delta(start_observation, end_observation)),
         summary=summary,
         verification_status="unverified",
@@ -162,6 +174,9 @@ def movement_event_to_schema(event: MovementEvent) -> MovementEventRead:
         category=event.category,
         event_type=event.event_type,
         pixel_distance=event.pixel_distance,
+        confidence_delta=event.confidence_delta,
+        quality_score=event.quality_score,
+        quality_note=event.quality_note,
         bbox_delta={key: float(value) for key, value in bbox_delta.items()},
         summary=event.summary,
         verification_status=event.verification_status,
@@ -178,6 +193,12 @@ def observations_are_time_ordered(
     return end_observation.timestamp_seconds >= start_observation.timestamp_seconds
 
 
+def calculate_pixel_distance(start: VisualObservation, end: VisualObservation) -> float:
+    start_x, start_y = _center(start)
+    end_x, end_y = _center(end)
+    return hypot(end_x - start_x, end_y - start_y)
+
+
 def _event_options() -> tuple[Any, ...]:
     return (
         selectinload(MovementEvent.start_observation),
@@ -190,12 +211,6 @@ def _center(observation: VisualObservation) -> tuple[float, float]:
         observation.bbox_x + observation.bbox_width / 2,
         observation.bbox_y + observation.bbox_height / 2,
     )
-
-
-def _pixel_distance(start: VisualObservation, end: VisualObservation) -> float:
-    start_x, start_y = _center(start)
-    end_x, end_y = _center(end)
-    return hypot(end_x - start_x, end_y - start_y)
 
 
 def _bbox_delta(start: VisualObservation, end: VisualObservation) -> dict[str, float]:
@@ -219,6 +234,38 @@ def _movement_summary(
         f"{pixel_distance:.2f}px center distance. "
         "This does not infer hostile intent or recommend operational action."
     )
+
+
+def _quality_note(
+    start_observation: VisualObservation,
+    end_observation: VisualObservation,
+    quality_score: float,
+) -> str:
+    return (
+        "Movement candidate quality for human analyst review: score "
+        f"{quality_score:.2f} based on the lower of the source observation confidences; "
+        f"verification statuses were {start_observation.verification_status} and "
+        f"{end_observation.verification_status}. This is evidence triage only and does "
+        "not infer hostile intent or recommend operational action."
+    )
+
+
+def _get_existing_movement_event(
+    db: Session,
+    source_id: str,
+    start_observation_id: str,
+    end_observation_id: str,
+) -> MovementEvent | None:
+    statement: Select[tuple[MovementEvent]] = (
+        select(MovementEvent)
+        .where(
+            MovementEvent.source_id == source_id,
+            MovementEvent.start_observation_id == start_observation_id,
+            MovementEvent.end_observation_id == end_observation_id,
+        )
+        .options(*_event_options())
+    )
+    return db.scalars(statement).first()
 
 
 def _get_or_create_tracked_object(

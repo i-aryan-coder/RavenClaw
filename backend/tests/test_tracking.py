@@ -11,7 +11,14 @@ from sqlalchemy.pool import StaticPool
 from app.api.tracking import router as tracking_router
 from app.db.base import Base
 from app.db.session import get_db
-from app.models import AuditEvent, DetectionRun, VideoFrame, VideoSource, VisualObservation
+from app.models import (
+    AuditEvent,
+    DetectionRun,
+    MovementEvent,
+    VideoFrame,
+    VideoSource,
+    VisualObservation,
+)
 
 
 @pytest.fixture()
@@ -161,8 +168,44 @@ def test_movement_event_creation_persists_source_observations_and_distance(
     assert event["category"] == "vehicle_like"
     assert event["event_type"] == "movement_candidate"
     assert event["pixel_distance"] > 0
+    assert event["confidence_delta"] == pytest.approx(0.02)
+    assert event["quality_score"] == pytest.approx(0.70)
+    assert "human analyst review" in event["quality_note"]
+    assert "does not infer hostile intent" in event["quality_note"]
     assert event["bbox_delta"] == {"x": 15.0, "y": 10.0, "width": 2.0, "height": 1.0}
     assert event["verification_status"] == "unverified"
+
+
+def test_movement_event_rejects_requested_minimum_distance(client: TestClient) -> None:
+    data = seed_observations(client)
+
+    response = client.post(
+        f"/api/video-sources/{data['source_id']}/tracking/events",
+        json={
+            "start_observation_id": data["start_observation_id"],
+            "end_observation_id": data["end_observation_id"],
+            "min_pixel_distance": 25.0,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Movement candidate is below the requested minimum pixel distance."
+    )
+
+
+def test_duplicate_movement_event_reuses_exact_observation_pair(
+    client: TestClient,
+) -> None:
+    data = seed_observations(client)
+
+    first_event = create_event(client, data)
+    second_event = create_event(client, data)
+
+    assert second_event["id"] == first_event["id"]
+    testing_session = client.app.state.testing_session
+    with testing_session() as db:
+        assert len(db.scalars(select(MovementEvent)).all()) == 1
 
 
 def test_source_event_listing_respects_limit_status_and_source(client: TestClient) -> None:

@@ -333,10 +333,15 @@ Run these lightweight gates before merging multi-agent MVP workstreams:
 & .\.venv\Scripts\python.exe scripts\check_dataset_qa.py --root .
 & .\.venv\Scripts\python.exe scripts\check_safety_boundary.py --root .
 & .\.venv\Scripts\python.exe scripts\check_mvp_evidence_matrix.py --root .
+& .\.venv\Scripts\python.exe scripts\check_field_readiness.py --root .
 ```
 
 The evidence matrix requires Phase 1-10 backend, frontend, and test evidence to pass, including
 RTSP 3-5 feed readiness, 24h local retention, movement/tracked-object persistence, and the live
 multi-drone dashboard grid. Merge readiness also requires the existing backend tests and frontend
 build/lint to pass, with no committed dataset/media payloads or operational targeting guidance.
+
+The field-readiness gate is intentionally lightweight and advisory for deferred deployment items:
+database migrations are documented as a production blocker until an Alembic flow is approved, and
+browser E2E remains manual/lightweight until a framework dependency is approved.
 

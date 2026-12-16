@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -13,9 +14,10 @@ from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
-from app.models import VideoFrame, VideoSource, utc_now
+from app.models import ProcessingJob, VideoFrame, VideoSource, utc_now
 from app.services import frame_extractor
 from app.services.frame_extractor import RtspFrameSample
+from app.services.job_repository import create_processing_job
 
 
 @pytest.fixture()
@@ -201,6 +203,13 @@ def test_rtsp_reconnect_limit_sets_explicit_error(
 
     response = client.post(f"/api/video-sources/{source_id}/start")
     source_response = client.get(f"/api/video-sources/{source_id}")
+    job_id = response.json()["job"]["id"]
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        job = db.get(ProcessingJob, job_id)
+        assert job is not None
+        assert job.status == "error"
+        assert "Unable to open RTSP source" in (job.error or "")
 
     assert response.status_code == 200
     assert source_response.json()["status"] == "error"
@@ -261,4 +270,67 @@ def test_rtsp_retention_prunes_frames_older_than_24h(
     assert response.status_code == 200
     assert stale_path.exists() is False
     assert [frame["frame_index"] for frame in frames_response.json()["items"]] == [0, 1]
+
+
+def test_multiple_rtsp_sources_can_sample_concurrently_with_fake_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = create_engine(
+        f"sqlite+pysqlite:///{tmp_path / 'rtsp-concurrency.sqlite'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(bind=engine)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    monkeypatch.setattr(settings, "frame_output_root", str(tmp_path / "frames"))
+    monkeypatch.setattr(settings, "rtsp_reconnect_attempts", 2)
+    monkeypatch.setattr(settings, "rtsp_reconnect_delay_seconds", 0)
+    monkeypatch.setattr(settings, "rtsp_max_frames_per_run", 2)
+    monkeypatch.setattr(frame_extractor, "SessionLocal", testing_session)
+    monkeypatch.setattr(frame_extractor.time, "sleep", lambda _: None)
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", lambda _: FakeRtspCapture())
+
+    source_job_ids = []
+    with testing_session() as db:
+        for index in range(5):
+            source = VideoSource(
+                name=f"Concurrent Drone {index}",
+                source_type="rtsp",
+                uri=f"rtsp://example.test/concurrent-{index}",
+                frame_sample_rate=2,
+            )
+            db.add(source)
+            db.commit()
+            db.refresh(source)
+            job = create_processing_job(
+                db,
+                job_type="frame_extraction",
+                source_id=source.id,
+                resource_type="video_source",
+                resource_id=source.id,
+                metadata={"source_name": source.name},
+            )
+            source_job_ids.append((source.id, job.id))
+
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        futures = [
+            executor.submit(frame_extractor.extract_frames_for_source, source_id, job_id)
+            for source_id, job_id in source_job_ids
+        ]
+        for future in futures:
+            future.result(timeout=5)
+
+    with testing_session() as db:
+        for source_id, job_id in source_job_ids:
+            source = db.get(VideoSource, source_id)
+            job = db.get(ProcessingJob, job_id)
+            assert source is not None
+            assert job is not None
+            assert source.status == "completed"
+            assert source.extracted_frame_count == 2
+            assert source.last_error is None
+            assert job.status == "completed"
+            assert job.progress_current == 2
+            assert len(source.frames) == 2
+            assert all(Path(frame.storage_uri or "").is_file() for frame in source.frames)
 

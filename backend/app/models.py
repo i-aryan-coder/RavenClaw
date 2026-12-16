@@ -218,6 +218,9 @@ class MovementEvent(Base):
         String(80), nullable=False, default="movement_candidate"
     )
     pixel_distance: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    confidence_delta: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    quality_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    quality_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     bbox_delta_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     verification_status: Mapped[str] = mapped_column(

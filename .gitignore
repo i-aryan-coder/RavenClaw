@@ -12,11 +12,18 @@ dist/
 .env
 .env.local
 
-data/
+data/*
+!data/.gitkeep
+!data/source_catalog.json
+!data/sample_videos/
+!data/sample_videos/.gitkeep
+!data/frames/
+!data/frames/.gitkeep
 logs/
 *.mp4
 *.avi
 *.mov
+*.mpg
 
 postgres-data/
 

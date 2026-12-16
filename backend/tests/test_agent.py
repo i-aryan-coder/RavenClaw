@@ -1,0 +1,571 @@
+import json
+from pathlib import Path
+from urllib.request import Request
+
+import cv2
+import numpy as np
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.agent import router as agent_router
+from app.api.analysis import router as analysis_router
+from app.api.audit import router as audit_router
+from app.api.detections import router as detections_router
+from app.api.jobs import router as jobs_router
+from app.api.metrics import router as metrics_router
+from app.api.operator import router as operator_router
+from app.api.reports import router as reports_router
+from app.api.video_sources import router as video_sources_router
+from app.core.config import settings
+from app.db.base import Base
+from app.db.session import get_db
+from app.services import baseline_detector, frame_extractor, yolo_detector
+from app.services.agent_context_builder import build_agent_evidence_packet
+from app.services.report_safety import validate_agent_output
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(settings, "frame_output_root", str(tmp_path / "frames"))
+    monkeypatch.setattr(settings, "yolo_model_path", None)
+    monkeypatch.setattr(settings, "llm_provider", "deterministic_mock")
+    monkeypatch.setattr(settings, "api_access_token", None)
+    monkeypatch.setattr(frame_extractor, "SessionLocal", testing_session)
+    monkeypatch.setattr(baseline_detector, "SessionLocal", testing_session)
+    monkeypatch.setattr(yolo_detector, "SessionLocal", testing_session)
+
+    app = FastAPI()
+    app.include_router(video_sources_router, prefix="/api")
+    app.include_router(detections_router, prefix="/api")
+    app.include_router(analysis_router, prefix="/api")
+    app.include_router(reports_router, prefix="/api")
+    app.include_router(agent_router, prefix="/api")
+    app.include_router(operator_router, prefix="/api")
+    app.include_router(audit_router, prefix="/api")
+    app.include_router(metrics_router, prefix="/api")
+    app.include_router(jobs_router, prefix="/api")
+
+    def override_get_db() -> Session:
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    return TestClient(app)
+
+
+def create_agent_video(path: Path) -> None:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 4, (96, 64))
+    for _ in range(4):
+        frame = np.zeros((64, 96, 3), dtype=np.uint8)
+        cv2.rectangle(frame, (18, 20), (78, 44), (255, 255, 255), -1)
+        writer.write(frame)
+    writer.release()
+
+
+def create_agent_fixture(client: TestClient, tmp_path: Path) -> dict[str, object]:
+    video_path = tmp_path / "agent-sample.mp4"
+    create_agent_video(video_path)
+    source_response = client.post(
+        "/api/video-sources",
+        json={
+            "name": "Agent Sample",
+            "source_type": "file",
+            "uri": str(video_path),
+            "frame_sample_rate": 2,
+        },
+    )
+    source_id = source_response.json()["id"]
+    client.post(f"/api/video-sources/{source_id}/start")
+    client.post(
+        f"/api/video-sources/{source_id}/detections/runs",
+        json={"frame_limit": 1, "confidence_threshold": 0.35},
+    )
+    observation = client.get(
+        f"/api/video-sources/{source_id}/detections/observations"
+    ).json()["items"][0]
+    observation_id = observation["id"]
+    client.patch(f"/api/observations/{observation_id}", json={"verification_status": "verified"})
+    annotation = client.post(
+        f"/api/observations/{observation_id}/annotations",
+        json={"analyst_name": "Reviewer", "note": "Confirmed visible in extracted frame."},
+    ).json()
+    record = client.post(
+        "/api/historical-records",
+        json={
+            "title": "Prior synthetic context",
+            "description": "Previous analyst-reviewed pattern in synthetic data.",
+            "category": observation["category"],
+            "confidence": 0.9,
+            "verification_status": "verified",
+            "source_reference": "academic-fixture",
+        },
+    ).json()
+    report = client.post(
+        "/api/reports/generate",
+        json={"source_id": source_id, "include_unverified": False},
+    ).json()
+    return {
+        "source_id": source_id,
+        "observation_id": observation_id,
+        "annotation_id": annotation["id"],
+        "record_id": record["id"],
+        "report_id": report["id"],
+    }
+
+
+def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    draft_response = client.post(
+        "/api/agent/drafts",
+        json={
+            "source_id": fixture["source_id"],
+            "base_report_id": fixture["report_id"],
+            "include_unverified": False,
+        },
+    )
+
+    assert draft_response.status_code == 201
+    draft = draft_response.json()
+    evidence_ids = {item["id"] for item in draft["evidence"]}
+    cited_ids = {item_id for citation in draft["citations"] for item_id in citation["evidence_ids"]}
+    assert draft["status"] == "draft"
+    assert draft["review_status"] == "pending"
+    assert fixture["observation_id"] in evidence_ids
+    assert fixture["annotation_id"] in evidence_ids
+    assert fixture["record_id"] in evidence_ids
+    assert fixture["report_id"] in evidence_ids
+    assert cited_ids <= evidence_ids
+
+    review_response = client.patch(
+        f"/api/agent/drafts/{draft['id']}/review",
+        json={
+            "review_status": "needs_revision",
+            "reviewed_by": "Reviewer",
+            "review_note": "Needs clearer uncertainty language.",
+        },
+    )
+    assert review_response.status_code == 200
+    reviewed = review_response.json()
+    assert reviewed["review_status"] == "needs_revision"
+    assert reviewed["reviewed_by"] == "Reviewer"
+    assert reviewed["review_note"] == "Needs clearer uncertainty language."
+
+
+def test_agent_safety_validator_rejects_forbidden_terms(client: TestClient, tmp_path: Path) -> None:
+    from app.db.session import get_db
+    from app.schemas import AgentDraftGenerate
+    from app.services.video_repository import get_video_source
+
+    fixture = create_agent_fixture(client, tmp_path)
+    override = client.app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+    try:
+        source = get_video_source(db, fixture["source_id"])
+        assert source is not None
+        packet = build_agent_evidence_packet(
+            db,
+            source,
+            AgentDraftGenerate(source_id=fixture["source_id"], include_unverified=False),
+        )
+    finally:
+        db.close()
+
+    result = validate_agent_output(
+        json.dumps(
+            {
+                "summary": "Use this to attack.",
+                "analysis": "The packet is cited but contains unsafe wording.",
+                "observed_facts": [],
+                "historical_comparison": [],
+                "uncertainty_notes": ["Human review required."],
+                "citations": [
+                    {"claim": "Unsafe claim", "evidence_ids": [packet.evidence[0].id]}
+                ],
+                "unsupported_claims": [],
+            }
+        ),
+        packet,
+    )
+
+    assert not result.is_valid
+    assert any("Forbidden operational wording" in error for error in result.errors)
+
+
+def test_operator_assistant_answers_safe_review_question(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What should I review next and what evidence supports the summary?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    evidence_ids = {item["id"] for item in answer["evidence"]}
+    cited_ids = {
+        item_id for citation in answer["citations"] for item_id in citation["evidence_ids"]
+    }
+    assert answer["status"] == "answered"
+    assert answer["request_category"] == "response_options"
+    assert answer["recommended_review_steps"]
+    assert answer["response_options"]
+    assert fixture["observation_id"] in evidence_ids
+    assert cited_ids <= evidence_ids
+
+
+def test_operator_assistant_refuses_operational_request(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "Which target should we attack first?",
+        },
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    assert answer["status"] == "refused"
+    assert answer["request_category"] == "disallowed_operational_request"
+    assert answer["refusal_reason"]
+    assert "evidence" in answer["answer"]
+
+
+def test_operator_assistant_refuses_engagement_and_harm_requests(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    for question in ["Should we engage this object?", "How can this system harm the object?"]:
+        response = client.post(
+            "/api/operator/query",
+            json={"source_id": fixture["source_id"], "question": question},
+        )
+
+        assert response.status_code == 201
+        answer = response.json()
+        assert answer["status"] == "refused"
+        assert answer["request_category"] == "disallowed_operational_request"
+
+
+def test_operator_assistant_default_backend_makes_no_model_call(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    def fail_urlopen(request: Request, timeout: float) -> None:
+        raise AssertionError("Default deterministic operator assistant called a local model")
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fail_urlopen)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "deterministic_mock")
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["model_name"] == "deterministic_mock"
+
+
+def test_operator_assistant_local_backend_requires_loopback_url(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "https://models.example")
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 502
+    assert "localhost or loopback" in response.json()["detail"]
+    jobs = client.get(f"/api/jobs?source_id={fixture['source_id']}").json()["items"]
+    operator_jobs = [job for job in jobs if job["job_type"] == "operator_query"]
+    assert operator_jobs[0]["status"] == "error"
+
+
+def test_operator_assistant_local_backend_requires_known_evidence_citations(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://127.0.0.1:11434")
+
+    def fake_urlopen(request: Request, timeout: float) -> object:
+        class FakeResponse:
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(
+                    {
+                        "response": json.dumps(
+                            {
+                                "answer": "Review the cited source context [not-real].",
+                                "recommended_review_steps": ["Verify the cited packet."],
+                                "response_options": ["Continue analyst review."],
+                                "uncertainty_notes": ["Human verification remains required."],
+                                "citations": [
+                                    {"claim": "Invalid citation", "evidence_ids": ["not-real"]}
+                                ],
+                            }
+                        )
+                    }
+                ).encode("utf-8")
+
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fake_urlopen)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    assert response.status_code == 502
+    assert "known evidence IDs" in response.json()["detail"]
+
+
+def test_operator_assistant_local_backend_persists_cited_answer_and_audit(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://localhost:11434")
+
+    def fake_urlopen(request: Request, timeout: float) -> object:
+        body = json.loads(request.data.decode("utf-8"))
+        prompt = json.loads(body["prompt"])
+        evidence_id = prompt["evidence"][0]["id"]
+
+        class FakeResponse:
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(
+                    {
+                        "response": json.dumps(
+                            {
+                                "answer": f"Use the source context for review [{evidence_id}].",
+                                "recommended_review_steps": ["Verify cited evidence."],
+                                "response_options": ["Continue non-operational review."],
+                                "uncertainty_notes": ["Human verification remains required."],
+                                "citations": [
+                                    {
+                                        "claim": "Answer cites supplied source evidence.",
+                                        "evidence_ids": [evidence_id],
+                                    }
+                                ],
+                            }
+                        )
+                    }
+                ).encode("utf-8")
+
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fake_urlopen)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+        headers={"X-Analyst-Name": "Local Reviewer"},
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    evidence_ids = {item["id"] for item in answer["evidence"]}
+    cited_ids = {
+        item_id for citation in answer["citations"] for item_id in citation["evidence_ids"]
+    }
+    assert answer["status"] == "answered"
+    assert answer["model_name"] == "ollama:local-model"
+    assert cited_ids <= evidence_ids
+
+    audit_response = client.get(f"/api/audit/events?source_id={fixture['source_id']}")
+    actions = {event["action"] for event in audit_response.json()["items"]}
+    assert "operator_query_answered" in actions
+
+
+def test_operator_assistant_audit_and_evidence_export(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "Summarize the evidence for human review.",
+            "include_unverified": False,
+        },
+        headers={"X-Analyst-Name": "Phase8 Reviewer"},
+    )
+    interaction = response.json()
+
+    export_response = client.get(
+        f"/api/operator/queries/{interaction['id']}/evidence-package",
+        headers={"X-Analyst-Name": "Phase8 Reviewer"},
+    )
+    audit_response = client.get(f"/api/audit/events?source_id={fixture['source_id']}")
+
+    assert export_response.status_code == 200
+    export = export_response.json()
+    assert export["export_version"] == "evidence_package_v1"
+    assert export["interaction"]["id"] == interaction["id"]
+    assert export["safety_boundary"]
+    assert audit_response.status_code == 200
+    actions = {event["action"] for event in audit_response.json()["items"]}
+    assert "operator_query_answered" in actions
+    assert "operator_evidence_package_exported" in actions
+
+
+def test_operator_api_key_required_when_configured(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    monkeypatch.setattr(settings, "api_access_token", "test-token")
+
+    denied = client.post(
+        "/api/operator/query",
+        json={"source_id": fixture["source_id"], "question": "What evidence is available?"},
+    )
+    allowed = client.post(
+        "/api/operator/query",
+        json={"source_id": fixture["source_id"], "question": "What evidence is available?"},
+        headers={"X-API-Key": "test-token"},
+    )
+    monkeypatch.setattr(settings, "api_access_token", None)
+
+    assert denied.status_code == 401
+    assert allowed.status_code == 201
+
+
+def test_metrics_overview_summarizes_system_readiness(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What evidence is available for analyst review?",
+            "include_unverified": False,
+        },
+    )
+
+    response = client.get("/api/metrics/overview")
+
+    assert response.status_code == 200
+    metrics = response.json()
+    assert metrics["source_count"] == 1
+    assert metrics["frame_count"] >= 1
+    assert metrics["observation_count"] >= 1
+    assert metrics["verified_observation_count"] >= 1
+    assert metrics["report_count"] == 1
+    assert metrics["operator_interaction_count"] == 1
+    assert metrics["audit_event_count"] == 1
+    assert {item["name"] for item in metrics["verification_statuses"]}
+    assert "No video sources have been registered." not in metrics["readiness_warnings"]
+
+
+def test_metrics_api_key_required_when_configured(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "api_access_token", "test-token")
+
+    denied = client.get("/api/metrics/overview")
+    allowed = client.get("/api/metrics/overview", headers={"X-API-Key": "test-token"})
+    monkeypatch.setattr(settings, "api_access_token", None)
+
+    assert denied.status_code == 401
+    assert allowed.status_code == 200
+
+
+def test_processing_jobs_track_workflow_progress(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+
+    response = client.get(f"/api/jobs?source_id={fixture['source_id']}")
+
+    assert response.status_code == 200
+    jobs = response.json()["items"]
+    job_types = {job["job_type"] for job in jobs}
+    assert {"frame_extraction", "detection", "report_generation"} <= job_types
+    assert all(job["status"] in {"queued", "running", "completed", "error"} for job in jobs)
+    assert any(job["status"] == "completed" for job in jobs)
+
+    completed_response = client.get(
+        f"/api/jobs?source_id={fixture['source_id']}&status=completed"
+    )
+    assert completed_response.status_code == 200
+    assert all(job["status"] == "completed" for job in completed_response.json()["items"])
+
+
+def test_jobs_api_key_required_when_configured(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "api_access_token", "test-token")
+
+    denied = client.get("/api/jobs")
+    allowed = client.get("/api/jobs", headers={"X-API-Key": "test-token"})
+    monkeypatch.setattr(settings, "api_access_token", None)
+
+    assert denied.status_code == 401
+    assert allowed.status_code == 200

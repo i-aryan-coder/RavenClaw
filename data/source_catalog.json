@@ -1,0 +1,32 @@
+{
+  "sources": [
+    {
+      "id": "ucf-aerial-actions1",
+      "name": "UCF Aerial Action - actions1",
+      "url": "https://www.crcv.ucf.edu/data/aerial/datacollect3/actions1.mpg",
+      "target_path": "sample_videos/ucf_aerial/actions1.mpg",
+      "source_page": "https://www.crcv.ucf.edu/data/UCF_Aerial_Action.php",
+      "license_notes": "Academic dataset page. Verify usage terms before redistribution.",
+      "recommended_use": "Phase 1 ingestion and Phase 3 activity/event testing."
+    },
+    {
+      "id": "ucf-aerial-actions2",
+      "name": "UCF Aerial Action - actions2",
+      "url": "https://www.crcv.ucf.edu/data/aerial/datacollect3/actions2.mpg",
+      "target_path": "sample_videos/ucf_aerial/actions2.mpg",
+      "source_page": "https://www.crcv.ucf.edu/data/UCF_Aerial_Action.php",
+      "license_notes": "Academic dataset page. Verify usage terms before redistribution.",
+      "recommended_use": "Phase 1 ingestion and Phase 3 activity/event testing."
+    },
+    {
+      "id": "amad-augmented-downsampled",
+      "name": "AMAD Augmented Downsampled Dataset",
+      "url": "https://github.com/InvictusRex/Drone-Based-Reconnaissance-of-Military-Assets/tree/main/datasets/augmented-downsampled",
+      "target_path": "external/amad/augmented-downsampled",
+      "source_page": "https://github.com/InvictusRex/Drone-Based-Reconnaissance-of-Military-Assets",
+      "license_notes": "User confirmed licensing/provenance clearance for local academic prototype use. Do not redistribute without retaining that clearance evidence.",
+      "recommended_use": "Phase 2 detector evaluation, YOLO label QA, and model comparison experiments."
+    }
+  ]
+}
+

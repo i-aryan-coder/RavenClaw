@@ -1,0 +1,463 @@
+export type SourceType = "file" | "rtsp" | "webrtc" | "synthetic";
+export type SourceStatus = "registered" | "running" | "stopped" | "completed" | "error";
+
+export interface VideoSource {
+  id: string;
+  name: string;
+  source_type: SourceType;
+  uri: string;
+  status: SourceStatus;
+  frame_sample_rate: number;
+  frame_count: number;
+  extracted_frame_count: number;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  duration_seconds: number | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VideoSourceCreate {
+  name: string;
+  source_type: SourceType;
+  uri: string;
+  frame_sample_rate?: number;
+}
+
+export type DetectionRunStatus = "queued" | "running" | "completed" | "error";
+export type DetectorName = "baseline_cv" | "yolo";
+
+export interface DetectionRun {
+  id: string;
+  source_id: string;
+  detector_name: string;
+  detector_version: string;
+  status: DetectionRunStatus;
+  total_frames: number;
+  processed_frames: number;
+  detection_count: number;
+  last_error: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ObservationCategorySummary {
+  category: string;
+  count: number;
+  max_confidence: number;
+}
+
+export interface ObservationSummary {
+  source_id: string;
+  total_observations: number;
+  categories: ObservationCategorySummary[];
+}
+
+export type VerificationStatus = "unverified" | "verified" | "rejected" | "needs_review";
+
+export interface VisualObservation {
+  id: string;
+  run_id: string;
+  source_id: string;
+  frame_id: string;
+  frame_index: number;
+  timestamp_seconds: number;
+  category: string;
+  label: string;
+  confidence: number;
+  bbox_x: number;
+  bbox_y: number;
+  bbox_width: number;
+  bbox_height: number;
+  evidence_uri: string | null;
+  verification_status: VerificationStatus;
+  created_at: string;
+}
+
+export interface AnalystAnnotation {
+  id: string;
+  observation_id: string;
+  analyst_name: string;
+  note: string;
+  created_at: string;
+}
+
+export interface HistoricalRecord {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  synthetic_location: string | null;
+  source_reference: string | null;
+  confidence: number;
+  verification_status: VerificationStatus;
+  occurred_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IntelligenceReportEvidence {
+  kind: "observation" | "historical_record" | "annotation";
+  id: string;
+  label: string;
+  reference: string | null;
+}
+
+export interface IntelligenceReport {
+  id: string;
+  source_id: string;
+  title: string;
+  summary: string;
+  observed_facts: string;
+  historical_context: string;
+  review_flags: string;
+  uncertainty_notes: string;
+  evidence: IntelligenceReportEvidence[];
+  generation_method: string;
+  observation_count: number;
+  verified_observation_count: number;
+  historical_record_count: number;
+  created_at: string;
+}
+
+export type AgentDraftStatus = "draft" | "needs_revision" | "approved" | "rejected";
+export type AgentDraftReviewStatus = "pending" | "approved" | "rejected" | "needs_revision";
+
+export interface AgentEvidenceItem {
+  kind: string;
+  id: string;
+  label: string;
+  text: string;
+  reference: string | null;
+}
+
+export interface AgentCitation {
+  claim: string;
+  evidence_ids: string[];
+}
+
+export interface AgentAnalysisDraft {
+  id: string;
+  source_id: string;
+  base_report_id: string | null;
+  prompt_version: string;
+  model_name: string;
+  status: AgentDraftStatus;
+  draft_summary: string;
+  draft_analysis: string;
+  observed_facts: string;
+  historical_context: string;
+  uncertainty_notes: string;
+  citations: AgentCitation[];
+  unsupported_claims: string[];
+  evidence: AgentEvidenceItem[];
+  review_status: AgentDraftReviewStatus;
+  reviewed_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export type OperatorResponseStatus = "answered" | "refused" | "needs_review";
+export type OperatorRequestCategory =
+  | "situation_explanation"
+  | "evidence_review"
+  | "review_steps"
+  | "response_options"
+  | "disallowed_operational_request";
+
+export interface OperatorAssistantResponse {
+  id: string;
+  source_id: string;
+  question: string;
+  status: OperatorResponseStatus;
+  request_category: OperatorRequestCategory;
+  model_name: string;
+  answer: string;
+  recommended_review_steps: string[];
+  response_options: string[];
+  uncertainty_notes: string[];
+  refusal_reason: string | null;
+  citations: AgentCitation[];
+  evidence: AgentEvidenceItem[];
+  created_at: string;
+}
+
+export interface EvidencePackageExport {
+  export_version: string;
+  interaction: OperatorAssistantResponse;
+  safety_boundary: string[];
+  generated_at: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  actor: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  source_id: string | null;
+  details: Record<string, string | number | boolean | null>;
+  created_at: string;
+}
+
+export interface MetricCount {
+  name: string;
+  count: number;
+}
+
+export interface SystemMetricsOverview {
+  source_count: number;
+  frame_count: number;
+  observation_count: number;
+  verified_observation_count: number;
+  rejected_observation_count: number;
+  needs_review_observation_count: number;
+  report_count: number;
+  agent_draft_count: number;
+  operator_interaction_count: number;
+  operator_refusal_count: number;
+  audit_event_count: number;
+  source_statuses: MetricCount[];
+  observation_categories: MetricCount[];
+  verification_statuses: MetricCount[];
+  operator_request_categories: MetricCount[];
+  readiness_warnings: string[];
+}
+
+export type ProcessingJobStatus = "queued" | "running" | "completed" | "error";
+
+export interface ProcessingJob {
+  id: string;
+  job_type: string;
+  status: ProcessingJobStatus;
+  source_id: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  progress_current: number;
+  progress_total: number;
+  message: string | null;
+  error: string | null;
+  metadata: Record<string, string | number | boolean | null>;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    headers: { "Content-Type": "application/json", ...init?.headers },
+    ...init,
+  });
+
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const detail = typeof payload?.detail === "string" ? payload.detail : response.statusText;
+    throw new Error(detail);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export async function listVideoSources(): Promise<VideoSource[]> {
+  const response = await request<{ items: VideoSource[] }>("/api/video-sources");
+  return response.items;
+}
+
+export async function createVideoSource(payload: VideoSourceCreate): Promise<VideoSource> {
+  return request<VideoSource>("/api/video-sources", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function startVideoSource(sourceId: string): Promise<VideoSource> {
+  const response = await request<{ source: VideoSource; message: string }>(
+    `/api/video-sources/${sourceId}/start`,
+    { method: "POST" },
+  );
+  return response.source;
+}
+
+export async function stopVideoSource(sourceId: string): Promise<VideoSource> {
+  const response = await request<{ source: VideoSource; message: string }>(
+    `/api/video-sources/${sourceId}/stop`,
+    { method: "POST" },
+  );
+  return response.source;
+}
+
+export async function startDetectionRun(
+  sourceId: string,
+  detectorName: DetectorName = "baseline_cv",
+): Promise<DetectionRun> {
+  const response = await request<{ run: DetectionRun; message: string }>(
+    `/api/video-sources/${sourceId}/detections/runs`,
+    {
+      method: "POST",
+      body: JSON.stringify({ detector_name: detectorName, confidence_threshold: 0.35 }),
+    },
+  );
+  return response.run;
+}
+
+export async function getObservationSummary(sourceId: string): Promise<ObservationSummary> {
+  return request<ObservationSummary>(`/api/video-sources/${sourceId}/detections/summary`);
+}
+
+export async function listObservations(sourceId: string, limit = 25): Promise<VisualObservation[]> {
+  const response = await request<{ items: VisualObservation[] }>(
+    `/api/video-sources/${sourceId}/detections/observations?limit=${limit}`,
+  );
+  return response.items;
+}
+
+export async function updateObservationVerification(
+  observationId: string,
+  verificationStatus: VerificationStatus,
+): Promise<VisualObservation> {
+  return request<VisualObservation>(`/api/observations/${observationId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ verification_status: verificationStatus }),
+  });
+}
+
+export async function createAnnotation(
+  observationId: string,
+  analystName: string,
+  note: string,
+): Promise<AnalystAnnotation> {
+  return request<AnalystAnnotation>(`/api/observations/${observationId}/annotations`, {
+    method: "POST",
+    body: JSON.stringify({ analyst_name: analystName, note }),
+  });
+}
+
+export async function getHistoricalContext(
+  observationId: string,
+): Promise<{ observation: VisualObservation; historical_records: HistoricalRecord[] }> {
+  return request<{ observation: VisualObservation; historical_records: HistoricalRecord[] }>(
+    `/api/observations/${observationId}/historical-context`,
+  );
+}
+
+export async function createHistoricalRecord(payload: {
+  title: string;
+  description: string;
+  category: string;
+  synthetic_location?: string | null;
+  source_reference?: string | null;
+  confidence?: number;
+  verification_status?: VerificationStatus;
+}): Promise<HistoricalRecord> {
+  return request<HistoricalRecord>("/api/historical-records", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function generateIntelligenceReport(payload: {
+  source_id: string;
+  include_unverified?: boolean;
+  max_observations?: number;
+  max_historical_records?: number;
+}): Promise<IntelligenceReport> {
+  return request<IntelligenceReport>("/api/reports/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listIntelligenceReports(sourceId?: string): Promise<IntelligenceReport[]> {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+  const response = await request<{ items: IntelligenceReport[] }>(`/api/reports${query}`);
+  return response.items;
+}
+
+export async function generateAgentDraft(payload: {
+  source_id: string;
+  base_report_id?: string | null;
+  include_unverified?: boolean;
+  max_observations?: number;
+  max_historical_records?: number;
+}): Promise<AgentAnalysisDraft> {
+  return request<AgentAnalysisDraft>("/api/agent/drafts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listAgentDrafts(sourceId?: string): Promise<AgentAnalysisDraft[]> {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+  const response = await request<{ items: AgentAnalysisDraft[] }>(`/api/agent/drafts${query}`);
+  return response.items;
+}
+
+export async function reviewAgentDraft(
+  draftId: string,
+  payload: {
+    review_status: AgentDraftReviewStatus;
+    reviewed_by: string;
+    review_note?: string | null;
+  },
+): Promise<AgentAnalysisDraft> {
+  return request<AgentAnalysisDraft>(`/api/agent/drafts/${draftId}/review`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function askOperatorAssistant(payload: {
+  source_id: string;
+  question: string;
+  include_unverified?: boolean;
+  max_observations?: number;
+  max_historical_records?: number;
+  max_reports?: number;
+  max_drafts?: number;
+}): Promise<OperatorAssistantResponse> {
+  return request<OperatorAssistantResponse>("/api/operator/query", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listOperatorInteractions(
+  sourceId?: string,
+): Promise<OperatorAssistantResponse[]> {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+  const response = await request<{ items: OperatorAssistantResponse[] }>(
+    `/api/operator/queries${query}`,
+  );
+  return response.items;
+}
+
+export async function exportOperatorEvidencePackage(
+  interactionId: string,
+): Promise<EvidencePackageExport> {
+  return request<EvidencePackageExport>(
+    `/api/operator/queries/${interactionId}/evidence-package`,
+  );
+}
+
+export async function listAuditEvents(sourceId?: string): Promise<AuditEvent[]> {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+  const response = await request<{ items: AuditEvent[] }>(`/api/audit/events${query}`);
+  return response.items;
+}
+
+export async function getSystemMetricsOverview(): Promise<SystemMetricsOverview> {
+  return request<SystemMetricsOverview>("/api/metrics/overview");
+}
+
+export async function listProcessingJobs(sourceId?: string): Promise<ProcessingJob[]> {
+  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+  const response = await request<{ items: ProcessingJob[] }>(`/api/jobs${query}`);
+  return response.items;
+}
+

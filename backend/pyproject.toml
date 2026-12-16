@@ -5,6 +5,7 @@ description = "FastAPI backend for the academic drone intelligence prototype."
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115.0",
+  "opencv-python-headless>=4.10.0",
   "pydantic-settings>=2.6.0",
   "psycopg[binary]>=3.2.0",
   "sqlalchemy>=2.0.0",

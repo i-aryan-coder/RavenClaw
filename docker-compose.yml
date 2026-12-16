@@ -34,6 +34,9 @@ services:
     container_name: drone-intel-backend
     env_file:
       - ./backend/.env
+    environment:
+      DATA_ROOT: /data
+      FRAME_OUTPUT_ROOT: /data/frames
     ports:
       - "8000:8000"
     depends_on:
@@ -43,6 +46,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - ./data:/data
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:

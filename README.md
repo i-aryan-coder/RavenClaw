@@ -12,6 +12,117 @@ Phase 0 establishes the local development foundation for an academic, simulated-
 - Frontend health check against the backend.
 - Docker Compose local development stack.
 
+## Phase 1 Capabilities
+
+- Register local simulated/public video files as video sources.
+- Start and stop frame extraction.
+- Persist video source metadata and extracted frame metadata.
+- Store extracted JPEG frames under `data/frames`.
+- View source status and frame counts in the dashboard.
+- Use `data/source_catalog.json` plus `tools/download_sample_videos.py` for safe academic sample footage.
+
+## Phase 2 Capabilities
+
+- Run a safe baseline computer-vision detector over extracted frames.
+- Persist detector runs and evidence-linked visual observations.
+- Map detections to non-targeting internal categories: `vehicle_like`, `person_like`, and
+  `unknown_object`.
+- Keep every detection marked `unverified` for human analyst review.
+- Display source-level visual observation summaries in the dashboard.
+- Preserve a stable service/API boundary for later YOLO or other detector backends.
+
+## Phase 3 Capabilities
+
+- Clean YOLO datasets into a separate derivative dataset without modifying raw source data.
+- Filter malformed labels, out-of-range classes, non-normalized boxes, and zero-area boxes.
+- Select either the deterministic `baseline_cv` detector or optional `yolo` detector in the
+  dashboard.
+- Run YOLO only when an explicitly configured local model path is available.
+- Map AMAD classes into the same non-targeting internal categories used by the baseline detector.
+- Surface missing dependency/model configuration as explicit detector-run errors.
+
+## Phase 4 Capabilities
+
+- Store analyst annotations linked to specific visual observations.
+- Update observation verification status as `unverified`, `needs_review`, `verified`, or `rejected`.
+- Store historical intelligence records with synthetic location, source reference, timestamp,
+  confidence, and verification status.
+- Retrieve historical context by matching only explicit safe observation categories.
+- Display analyst review controls, annotation entry, historical-record entry, and evidence context in
+  the dashboard.
+- Keep historical retrieval evidence-grounded: the system returns records that match stored metadata;
+  it does not infer unsupported conclusions or recommend operational action.
+
+## Phase 5 Capabilities
+
+- Generate persisted intelligence-assistance reports from stored observations, analyst annotations,
+  and historical records.
+- Keep report generation deterministic by default with `generation_method=deterministic_v1`.
+- Separate report sections into observed facts, historical context, review flags, and uncertainty
+  notes.
+- Attach explicit evidence references for observations, historical records, and analyst annotations.
+- Allow analysts to include unverified observations only as provisional evidence.
+- Avoid unsupported intent claims, targeting recommendations, engagement decisions, or autonomous
+  operational guidance.
+
+## Phase 6 Capabilities
+
+- Generate optional AI-agent draft summaries from a bounded evidence packet.
+- Keep the default provider as `LLM_PROVIDER=deterministic_mock` for local testing without external
+  model calls.
+- Validate generated drafts for strict JSON structure, citations to known evidence IDs, and forbidden
+  operational wording before persistence.
+- Persist draft status, citations, unsupported claims, source evidence, and analyst review state.
+- Let analysts approve, reject, or request revision from the dashboard.
+- Treat every draft as a review-only aid; the system does not infer hostile intent, select targets,
+  recommend engagement, or automate operational decisions.
+
+## Phase 7 Capabilities
+
+- Ask source-specific operator questions against the stored evidence packet.
+- Retrieve observations, historical records, reports, and AI drafts for a selected source.
+- Generate evidence-grounded answers with citations, review steps, non-kinetic response options,
+  and uncertainty notes.
+- Persist every operator interaction for audit and later review.
+- Conservatively refuse requests involving targeting, engagement, weapons, harm, or operational
+  action guidance.
+- Keep responses limited to analyst review support; every conclusion remains subject to human
+  verification.
+
+## Phase 8 Capabilities
+
+- Persist audit events for operator assistant answers, refusals, and evidence-package exports.
+- Export a JSON evidence package for each operator assistant interaction, including citations,
+  source evidence, safety boundaries, and generation timestamp.
+- View recent audit events in the dashboard, optionally filtered by source.
+- Enable optional API-key protection for operator and audit endpoints with `API_ACCESS_TOKEN`.
+- Capture an optional `X-Analyst-Name` request header as the audit actor; otherwise events are
+  recorded as `system`.
+
+## Phase 9 Capabilities
+
+- Expose protected system metrics at `GET /api/metrics/overview`.
+- Summarize source counts, extracted frames, observations, verification status, reports, AI drafts,
+  operator interactions, refusals, and audit events.
+- Group observations, source statuses, verification decisions, and operator request categories for
+  quality-assurance review.
+- Generate readiness warnings when key evaluation data is missing, such as unreviewed observations,
+  missing reports, or absent audit events.
+- Display operational-readiness and evaluation metrics in the dashboard without introducing new
+  targeting, engagement, or autonomous-action behavior.
+
+## Phase 10 Capabilities
+
+- Persist processing jobs for long-running and analyst-facing workflows.
+- Track frame extraction, detection runs, report generation, AI draft generation, and operator
+  assistant queries with status, progress, timestamps, messages, and errors.
+- Expose protected job operations at `GET /api/jobs` and `GET /api/jobs/{job_id}` with optional
+  source and status filters.
+- Return job references from source-start and detection-run actions so the dashboard can correlate
+  operator actions with backend progress.
+- Display recent processing jobs in the dashboard while preserving human review, evidence grounding,
+  and non-targeting safety boundaries.
+
 ## Repository Layout
 
 ```text
@@ -40,6 +151,151 @@ Useful URLs:
 - Backend API: http://localhost:8000
 - Backend health: http://localhost:8000/health
 - Frontend: http://localhost:5173
+
+## Safe Sample Videos
+
+List approved academic sample sources:
+
+```powershell
+& .\.venv\Scripts\python.exe tools\download_sample_videos.py --list
+```
+
+Download the default UCF aerial sample into `data/sample_videos`:
+
+```powershell
+& .\.venv\Scripts\python.exe tools\download_sample_videos.py
+```
+
+Then register this source in the dashboard:
+
+```text
+sample_videos/ucf_aerial/actions1.mpg
+```
+
+After frame extraction completes, use the dashboard **Detect** action to run the Phase 2 baseline
+detector. The baseline detector is intended for integration testing and analyst workflow validation;
+it is not a targeting or engagement system.
+
+Use the **Phase 4 analyst review and historical context** dashboard panel to:
+
+1. Select a source with extracted frames.
+2. Review recent observations and confidence values.
+3. Mark observations as verified, rejected, or needing review.
+4. Add analyst notes explaining the verification decision.
+5. Add synthetic historical records for later comparison.
+6. Retrieve matching historical records for an observation.
+
+Use the **Phase 5 evidence-grounded reports** dashboard panel to generate a persisted report for a
+source. The report is an analyst-assistance summary only. It cites stored evidence, flags unresolved
+verification issues, and keeps uncertainty visible for human review.
+
+Use the **Phase 6 AI draft assistant** dashboard panel to generate an evidence-bounded draft. The
+default deterministic mock provider is intended for workflow validation. Configure `LLM_PROVIDER` to
+`disabled` if AI drafting should be blocked, or keep `deterministic_mock` for local demonstration and
+tests.
+
+Use the **Phase 7 operator query assistant** dashboard panel to ask evidence-review questions about a
+selected source. The assistant can summarize available evidence, cite supporting records, recommend
+review steps, and suggest non-kinetic response options such as collecting more evidence or requesting
+another analyst review. It refuses targeting, engagement, weapon, or harm-related requests.
+
+The operator assistant is deterministic by default with
+`OPERATOR_ASSISTANT_BACKEND=deterministic_mock`; this makes no model calls and uses only persisted
+source evidence, reports, drafts, and historical metadata. Optional local model adapters can be
+enabled with `OPERATOR_ASSISTANT_BACKEND=ollama` or `llama_cpp`, but they are restricted to
+`http://localhost`, `127.0.0.1`, or `::1` URLs, require `OPERATOR_ASSISTANT_LOCAL_MODEL_NAME`, and
+receive only structured evidence JSON. Local model responses must return strict JSON citations to
+known evidence IDs; uncited or unknown-citation responses fail closed instead of being persisted as
+answers.
+
+Use the **Phase 8 audit trail and evidence export** dashboard panel to review operator-assistant audit
+events. Each operator assistant result also includes an **Export evidence package** action that
+downloads a JSON package for external academic review or reproducibility checks. Set
+`API_ACCESS_TOKEN` in `backend\.env` to require `X-API-Key` on protected operator, audit, and metrics
+routes.
+
+Use the **Phase 9 evaluation and readiness metrics** dashboard panel to check whether enough evidence
+has been extracted, reviewed, reported, queried, and audited for a credible academic demonstration.
+
+Use the **Phase 10 processing jobs and operations** dashboard panel to inspect recent backend work,
+filter jobs by source, and verify whether extraction, detection, reporting, AI drafting, or operator
+query workflows completed successfully or need investigation.
+
+## Licensed AMAD Dataset
+
+The AMAD dataset from `InvictusRex/Drone-Based-Reconnaissance-of-Military-Assets` is recorded in
+`data/source_catalog.json` for local academic use after license/provenance clearance.
+
+Recommended local location:
+
+```text
+data/external/amad/augmented-downsampled
+```
+
+After downloading both split ZIP parts, combine and extract them locally under the ignored `data/`
+folder. The verified extracted dataset root is:
+
+```text
+data/external/amad/augmented-downsampled/extracted/Augmented Downsampled Dataset
+```
+
+Inspect YOLO image/label pairing, class distribution, and normalized bounding-box labels with:
+
+```powershell
+& .\.venv\Scripts\python.exe tools\inspect_yolo_dataset.py "data\external\amad\augmented-downsampled\extracted\Augmented Downsampled Dataset"
+```
+
+Current verified split counts:
+
+| Split | Images | Labels |
+| --- | ---: | ---: |
+| train | 20,625 | 20,625 |
+| val | 3,068 | 3,068 |
+| test | 1,745 | 1,745 |
+
+The initial QA pass found matching image/label files across all splits and 10 YOLO label lines with
+zero-area boxes. Treat those labels as data-quality issues to filter or fix before detector training
+or benchmark reporting.
+
+Create a cleaned derivative dataset under ignored `data/` with:
+
+```powershell
+& .\.venv\Scripts\python.exe tools\clean_yolo_dataset.py `
+  "data\external\amad\augmented-downsampled\extracted\Augmented Downsampled Dataset" `
+  "data\external\amad\augmented-downsampled\cleaned\Augmented Downsampled Dataset" `
+  --image-mode hardlink
+```
+
+`--image-mode hardlink` avoids duplicating image bytes on the same drive and falls back to copying
+if hardlinks are unavailable. Use `--image-mode none` for label-only QA runs.
+
+Validate the cleaned derivative with:
+
+```powershell
+& .\.venv\Scripts\python.exe tools\inspect_yolo_dataset.py "data\external\amad\augmented-downsampled\cleaned\Augmented Downsampled Dataset"
+```
+
+## Optional YOLO Detector
+
+The API and dashboard support a `yolo` detector, but it is disabled until you configure a local model
+file. This avoids implicitly downloading or using unverified weights.
+
+1. Confirm model-weight license/provenance for local academic use.
+2. Install optional YOLO runtime dependencies in the project environment if needed:
+
+   ```powershell
+   & .\.venv\Scripts\python.exe -m pip install ultralytics
+   ```
+
+3. Set `YOLO_MODEL_PATH` in `backend\.env` to a local `.pt` model path under ignored `data/` or
+   another approved local folder.
+4. Restart the backend and choose **YOLO (optional model)** in the dashboard detector selector.
+
+If `YOLO_MODEL_PATH` is missing, points to a missing file, or `ultralytics` is not installed, the
+detector run is marked `error` with a clear message. Baseline detection remains the default path.
+
+Large dataset archives remain under `data/`, which is ignored by Git. Do not commit extracted
+images, labels, split archives, model weights, or derived training artifacts.
 
 ## Safety Boundary
 

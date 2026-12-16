@@ -1,0 +1,407 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SourceType = Literal["file", "rtsp", "webrtc", "synthetic"]
+SourceStatus = Literal["registered", "running", "stopped", "completed", "error"]
+DetectionRunStatus = Literal["queued", "running", "completed", "error"]
+ObservationCategory = Literal["vehicle_like", "person_like", "unknown_object"]
+VerificationStatus = Literal["unverified", "verified", "rejected", "needs_review"]
+ProcessingJobStatus = Literal["queued", "running", "completed", "error"]
+
+
+class ProcessingJobRead(BaseModel):
+    id: str
+    job_type: str
+    status: ProcessingJobStatus
+    source_id: str | None
+    resource_type: str | None
+    resource_id: str | None
+    progress_current: int
+    progress_total: int
+    message: str | None
+    error: str | None
+    metadata: dict[str, str | int | float | bool | None]
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+
+
+class ProcessingJobListResponse(BaseModel):
+    items: list[ProcessingJobRead]
+
+
+class VideoSourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    source_type: SourceType = "file"
+    uri: str = Field(min_length=1)
+    frame_sample_rate: float | None = Field(default=None, gt=0, le=30)
+
+
+class VideoSourceRead(BaseModel):
+    id: str
+    name: str
+    source_type: SourceType
+    uri: str
+    status: SourceStatus
+    frame_sample_rate: float
+    frame_count: int
+    extracted_frame_count: int
+    width: int | None
+    height: int | None
+    fps: float | None
+    duration_seconds: float | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VideoFrameRead(BaseModel):
+    id: str
+    source_id: str
+    frame_index: int
+    timestamp_seconds: float
+    storage_uri: str | None
+    width: int
+    height: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VideoSourceListResponse(BaseModel):
+    items: list[VideoSourceRead]
+
+
+class VideoFrameListResponse(BaseModel):
+    items: list[VideoFrameRead]
+
+
+class SourceActionResponse(BaseModel):
+    source: VideoSourceRead
+    message: str
+    job: ProcessingJobRead | None = None
+
+
+class DetectionRunCreate(BaseModel):
+    detector_name: Literal["baseline_cv", "yolo"] = "baseline_cv"
+    frame_limit: int | None = Field(default=None, ge=1, le=1000)
+    confidence_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+
+
+class DetectionRunRead(BaseModel):
+    id: str
+    source_id: str
+    detector_name: str
+    detector_version: str
+    status: DetectionRunStatus
+    total_frames: int
+    processed_frames: int
+    detection_count: int
+    last_error: str | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VisualObservationRead(BaseModel):
+    id: str
+    run_id: str
+    source_id: str
+    frame_id: str
+    frame_index: int
+    timestamp_seconds: float
+    category: ObservationCategory
+    label: str
+    confidence: float
+    bbox_x: float
+    bbox_y: float
+    bbox_width: float
+    bbox_height: float
+    evidence_uri: str | None
+    verification_status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ObservationVerificationUpdate(BaseModel):
+    verification_status: VerificationStatus
+
+
+class AnalystAnnotationCreate(BaseModel):
+    analyst_name: str = Field(min_length=1, max_length=120)
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class AnalystAnnotationRead(BaseModel):
+    id: str
+    observation_id: str
+    analyst_name: str
+    note: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AnalystAnnotationListResponse(BaseModel):
+    items: list[AnalystAnnotationRead]
+
+
+class HistoricalRecordCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=4000)
+    category: ObservationCategory
+    synthetic_location: str | None = Field(default=None, max_length=160)
+    source_reference: str | None = Field(default=None, max_length=1000)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    verification_status: VerificationStatus = "unverified"
+    occurred_at: datetime | None = None
+
+
+class HistoricalRecordRead(BaseModel):
+    id: str
+    title: str
+    description: str
+    category: ObservationCategory
+    synthetic_location: str | None
+    source_reference: str | None
+    confidence: float
+    verification_status: VerificationStatus
+    occurred_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class HistoricalRecordListResponse(BaseModel):
+    items: list[HistoricalRecordRead]
+
+
+class ObservationHistoricalContextResponse(BaseModel):
+    observation: VisualObservationRead
+    historical_records: list[HistoricalRecordRead]
+
+
+class IntelligenceReportEvidence(BaseModel):
+    kind: Literal["observation", "historical_record", "annotation"]
+    id: str
+    label: str
+    reference: str | None = None
+
+
+class IntelligenceReportGenerate(BaseModel):
+    source_id: str
+    include_unverified: bool = True
+    max_observations: int = Field(default=25, ge=1, le=200)
+    max_historical_records: int = Field(default=10, ge=0, le=50)
+
+
+class IntelligenceReportRead(BaseModel):
+    id: str
+    source_id: str
+    title: str
+    summary: str
+    observed_facts: str
+    historical_context: str
+    review_flags: str
+    uncertainty_notes: str
+    evidence: list[IntelligenceReportEvidence]
+    generation_method: str
+    observation_count: int
+    verified_observation_count: int
+    historical_record_count: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IntelligenceReportListResponse(BaseModel):
+    items: list[IntelligenceReportRead]
+
+
+AgentDraftStatus = Literal["draft", "needs_revision", "approved", "rejected", "error"]
+AgentDraftReviewStatus = Literal["pending", "approved", "rejected", "needs_revision"]
+
+
+class AgentEvidenceItem(BaseModel):
+    kind: Literal["source", "observation", "historical_record", "annotation", "report", "draft"]
+    id: str
+    label: str
+    text: str
+    reference: str | None = None
+
+
+class AgentEvidencePacket(BaseModel):
+    source: VideoSourceRead
+    evidence: list[AgentEvidenceItem]
+    constraints: dict[str, list[str]]
+
+
+class AgentCitation(BaseModel):
+    claim: str
+    evidence_ids: list[str]
+
+
+class AgentDraftGenerate(BaseModel):
+    source_id: str
+    base_report_id: str | None = None
+    include_unverified: bool = True
+    max_observations: int = Field(default=25, ge=1, le=200)
+    max_historical_records: int = Field(default=10, ge=0, le=50)
+
+
+class AgentDraftReviewUpdate(BaseModel):
+    review_status: AgentDraftReviewStatus
+    reviewed_by: str = Field(min_length=1, max_length=120)
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
+class AgentAnalysisDraftRead(BaseModel):
+    id: str
+    source_id: str
+    base_report_id: str | None
+    prompt_version: str
+    model_name: str
+    status: AgentDraftStatus
+    draft_summary: str
+    draft_analysis: str
+    observed_facts: str
+    historical_context: str
+    uncertainty_notes: str
+    citations: list[AgentCitation]
+    unsupported_claims: list[str]
+    evidence: list[AgentEvidenceItem]
+    review_status: AgentDraftReviewStatus
+    reviewed_by: str | None
+    review_note: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentAnalysisDraftListResponse(BaseModel):
+    items: list[AgentAnalysisDraftRead]
+
+
+OperatorResponseStatus = Literal["answered", "refused", "needs_review"]
+OperatorRequestCategory = Literal[
+    "situation_explanation",
+    "evidence_review",
+    "review_steps",
+    "response_options",
+    "disallowed_operational_request",
+]
+
+
+class OperatorQueryCreate(BaseModel):
+    source_id: str
+    question: str = Field(min_length=1, max_length=2000)
+    include_unverified: bool = True
+    max_observations: int = Field(default=25, ge=1, le=200)
+    max_historical_records: int = Field(default=10, ge=0, le=50)
+    max_reports: int = Field(default=3, ge=0, le=10)
+    max_drafts: int = Field(default=3, ge=0, le=10)
+
+
+class OperatorAssistantResponseRead(BaseModel):
+    id: str
+    source_id: str
+    question: str
+    status: OperatorResponseStatus
+    request_category: OperatorRequestCategory
+    model_name: str
+    answer: str
+    recommended_review_steps: list[str]
+    response_options: list[str]
+    uncertainty_notes: list[str]
+    refusal_reason: str | None
+    citations: list[AgentCitation]
+    evidence: list[AgentEvidenceItem]
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OperatorAssistantResponseList(BaseModel):
+    items: list[OperatorAssistantResponseRead]
+
+
+class EvidencePackageExport(BaseModel):
+    export_version: str = "evidence_package_v1"
+    interaction: OperatorAssistantResponseRead
+    safety_boundary: list[str]
+    generated_at: datetime
+
+
+class AuditEventRead(BaseModel):
+    id: str
+    actor: str
+    action: str
+    resource_type: str
+    resource_id: str | None
+    source_id: str | None
+    details: dict[str, str | int | float | bool | None]
+    created_at: datetime
+
+
+class AuditEventListResponse(BaseModel):
+    items: list[AuditEventRead]
+
+
+class MetricCount(BaseModel):
+    name: str
+    count: int
+
+
+class SystemMetricsOverview(BaseModel):
+    source_count: int
+    frame_count: int
+    observation_count: int
+    verified_observation_count: int
+    rejected_observation_count: int
+    needs_review_observation_count: int
+    report_count: int
+    agent_draft_count: int
+    operator_interaction_count: int
+    operator_refusal_count: int
+    audit_event_count: int
+    source_statuses: list[MetricCount]
+    observation_categories: list[MetricCount]
+    verification_statuses: list[MetricCount]
+    operator_request_categories: list[MetricCount]
+    readiness_warnings: list[str]
+
+
+class DetectionRunListResponse(BaseModel):
+    items: list[DetectionRunRead]
+
+
+class VisualObservationListResponse(BaseModel):
+    items: list[VisualObservationRead]
+
+
+class ObservationCategorySummary(BaseModel):
+    category: str
+    count: int
+    max_confidence: float
+
+
+class ObservationSummaryResponse(BaseModel):
+    source_id: str
+    total_observations: int
+    categories: list[ObservationCategorySummary]
+
+
+class DetectionRunActionResponse(BaseModel):
+    run: DetectionRunRead
+    message: str
+    job: ProcessingJobRead | None = None
+

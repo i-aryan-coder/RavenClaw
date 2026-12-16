@@ -19,6 +19,7 @@ import { AnalystReviewPanel } from "../components/AnalystReviewPanel";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { DetectionSummaryPanel } from "../components/DetectionSummaryPanel";
 import { LiveFeedGrid } from "../components/LiveFeedGrid";
+import { MovementEventsPanel } from "../components/MovementEventsPanel";
 import { OperatorAssistantPanel } from "../components/OperatorAssistantPanel";
 import { ProcessingJobsPanel } from "../components/ProcessingJobsPanel";
 import { ReportPanel } from "../components/ReportPanel";
@@ -166,6 +167,11 @@ export function Dashboard() {
       <section className="panel full-width-panel">
         <h2>Phase 4 analyst review and historical context</h2>
         <AnalystReviewPanel sources={sources} />
+      </section>
+
+      <section className="panel full-width-panel">
+        <h2>Phase 4B movement event history</h2>
+        <MovementEventsPanel sources={sources} />
       </section>
 
       <section className="panel full-width-panel">

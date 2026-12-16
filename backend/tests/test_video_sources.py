@@ -107,6 +107,15 @@ def test_create_source_and_extract_frames(client: TestClient, tmp_path: Path) ->
     assert frames_response.status_code == 200
     assert len(frames_response.json()["items"]) > 0
 
+    latest_response = client.get(f"/api/video-sources/{source_id}/frames/latest")
+    assert latest_response.status_code == 200
+    image_response = client.get(
+        f"/api/video-sources/{source_id}/frames/{latest_response.json()['id']}/image"
+    )
+    assert image_response.status_code == 200
+    assert image_response.headers["content-type"] == "image/jpeg"
+    assert image_response.content
+
 
 def test_create_source_accepts_five_rtsp_sources(client: TestClient) -> None:
     created_ids = []

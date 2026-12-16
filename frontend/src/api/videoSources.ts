@@ -19,6 +19,17 @@ export interface VideoSource {
   updated_at: string;
 }
 
+export interface VideoFrame {
+  id: string;
+  source_id: string;
+  frame_index: number;
+  timestamp_seconds: number;
+  storage_uri: string | null;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
 export interface VideoSourceCreate {
   name: string;
   source_type: SourceType;
@@ -75,6 +86,31 @@ export interface VisualObservation {
   evidence_uri: string | null;
   verification_status: VerificationStatus;
   created_at: string;
+}
+
+export interface MovementEvent {
+  id: string;
+  source_id: string;
+  tracked_object_id: string | null;
+  start_observation_id: string | null;
+  end_observation_id: string | null;
+  start_timestamp_seconds: number;
+  end_timestamp_seconds: number;
+  category: string;
+  event_type: string;
+  pixel_distance: number;
+  bbox_delta: Record<string, number>;
+  summary: string;
+  verification_status: VerificationStatus;
+  reviewed_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface MovementEventList {
+  items: MovementEvent[];
+  safety_boundary: string;
 }
 
 export interface AnalystAnnotation {
@@ -292,6 +328,16 @@ export async function stopVideoSource(sourceId: string): Promise<VideoSource> {
   return response.source;
 }
 
+export async function getLatestVideoFrame(sourceId: string): Promise<VideoFrame> {
+  return request<VideoFrame>(`/api/video-sources/${sourceId}/frames/latest`);
+}
+
+export function getVideoFrameImageUrl(sourceId: string, frameId: string): string {
+  return `${apiBaseUrl}/api/video-sources/${encodeURIComponent(sourceId)}/frames/${encodeURIComponent(
+    frameId,
+  )}/image`;
+}
+
 export async function startDetectionRun(
   sourceId: string,
   detectorName: DetectorName = "baseline_cv",
@@ -336,6 +382,35 @@ export async function createAnnotation(
     method: "POST",
     body: JSON.stringify({ analyst_name: analystName, note }),
   });
+}
+
+export async function listMovementEvents(
+  sourceId: string,
+  lookbackMinutes = 30,
+): Promise<MovementEventList> {
+  return request<MovementEventList>(
+    `/api/video-sources/${sourceId}/tracking/events?lookback_minutes=${lookbackMinutes}`,
+  );
+}
+
+export async function reviewMovementEvent(
+  sourceId: string,
+  eventId: string,
+  verificationStatus: VerificationStatus,
+  note?: string,
+): Promise<MovementEvent> {
+  const response = await request<{ event: MovementEvent; message: string }>(
+    `/api/video-sources/${sourceId}/tracking/events/${eventId}/review`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        verification_status: verificationStatus,
+        analyst_name: "Analyst",
+        note: note?.trim() || null,
+      }),
+    },
+  );
+  return response.event;
 }
 
 export async function getHistoricalContext(

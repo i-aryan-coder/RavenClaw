@@ -51,6 +51,15 @@ def get_latest_video_frame(db: Session, source_id: str) -> VideoFrame | None:
     return db.scalar(statement)
 
 
+def get_source_video_frame(db: Session, source_id: str, frame_id: str) -> VideoFrame | None:
+    statement: Select[tuple[VideoFrame]] = (
+        select(VideoFrame)
+        .where(VideoFrame.source_id == source_id, VideoFrame.id == frame_id)
+        .limit(1)
+    )
+    return db.scalar(statement)
+
+
 def prune_video_frames_older_than(db: Session, source_id: str, cutoff: datetime) -> int:
     frames = list(db.scalars(select(VideoFrame).where(VideoFrame.source_id == source_id)).all())
     pruned = 0

@@ -1,6 +1,12 @@
 import { AlertTriangle, Camera, Film, RadioTower } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
-import { type VideoSource } from "../api/videoSources";
+import {
+  getLatestVideoFrame,
+  getVideoFrameImageUrl,
+  type VideoFrame,
+  type VideoSource,
+} from "../api/videoSources";
 
 interface LiveFeedGridProps {
   sources: VideoSource[];
@@ -9,6 +15,11 @@ interface LiveFeedGridProps {
 }
 
 const MAX_GRID_SOURCES = 5;
+
+interface LatestFramePreview {
+  frame: VideoFrame;
+  imageUrl: string;
+}
 
 function formatDuration(seconds: number | null): string {
   if (seconds === null) {
@@ -69,15 +80,56 @@ function selectFeedSources(sources: VideoSource[]): VideoSource[] {
   const streamSources = sources.filter(
     (source) => source.source_type === "rtsp" || source.source_type === "webrtc",
   );
+  const frameBackedSources = sources.filter(
+    (source) => source.extracted_frame_count > 0 && !streamSources.some((stream) => stream.id === source.id),
+  );
+  const remainingSources = sources.filter(
+    (source) =>
+      !streamSources.some((stream) => stream.id === source.id) &&
+      !frameBackedSources.some((frameBacked) => frameBacked.id === source.id),
+  );
 
-  return (streamSources.length > 0 ? streamSources : sources).slice(0, MAX_GRID_SOURCES);
+  return [...streamSources, ...frameBackedSources, ...remainingSources].slice(0, MAX_GRID_SOURCES);
 }
 
 export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
-  const visibleSources = selectFeedSources(sources);
+  const visibleSources = useMemo(() => selectFeedSources(sources), [sources]);
+  const [latestFrames, setLatestFrames] = useState<Record<string, LatestFramePreview>>({});
   const hasStreamSources = sources.some(
     (source) => source.source_type === "rtsp" || source.source_type === "webrtc",
   );
+
+  useEffect(() => {
+    let isMounted = true;
+    const sourcesWithFrames = visibleSources.filter((source) => source.extracted_frame_count > 0);
+
+    if (sourcesWithFrames.length === 0) {
+      setLatestFrames({});
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    Promise.all(
+      sourcesWithFrames.map(async (source) => {
+        try {
+          const frame = await getLatestVideoFrame(source.id);
+          return [source.id, { frame, imageUrl: getVideoFrameImageUrl(source.id, frame.id) }] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (!isMounted) {
+        return;
+      }
+      setLatestFrames(Object.fromEntries(entries.filter((entry) => entry !== null)));
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [visibleSources]);
 
   return (
     <div className="live-feed-grid-panel">
@@ -86,9 +138,9 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
           <p className="eyebrow">Analyst live dashboard</p>
           <h3>Multi-drone feed grid</h3>
           <p>
-            Preview cards prioritize RTSP/WebRTC sources and show registered metadata until a
-            confirmed latest-frame endpoint is available. Any observations remain unverified until a
-            human analyst reviews supporting evidence.
+            Preview cards prioritize RTSP/WebRTC sources, then frame-backed sources with confirmed
+            latest-frame evidence. Any observations remain unverified until a human analyst reviews
+            supporting evidence.
           </p>
         </div>
         <div className="live-feed-grid-panel__summary" aria-label="Feed grid summary">
@@ -112,11 +164,21 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
         <div className="live-feed-grid" aria-label="Current source status feed grid">
           {visibleSources.map((source) => {
             const feedState = getFeedState(source);
+            const latestFrame = latestFrames[source.id];
             return (
               <article className={`live-feed-card live-feed-card--${feedState.tone}`} key={source.id}>
                 <div className="live-feed-card__preview">
-                  {source.last_error ? <AlertTriangle aria-hidden="true" /> : <Film aria-hidden="true" />}
-                  <span>{feedState.label}</span>
+                  {latestFrame ? (
+                    <img
+                      src={latestFrame.imageUrl}
+                      alt={`Latest reviewed frame candidate for ${source.name}`}
+                    />
+                  ) : source.last_error ? (
+                    <AlertTriangle aria-hidden="true" />
+                  ) : (
+                    <Film aria-hidden="true" />
+                  )}
+                  <span>{latestFrame ? "Latest frame preview" : feedState.label}</span>
                 </div>
                 <div className="live-feed-card__body">
                   <div className="live-feed-card__title-row">
@@ -128,6 +190,12 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
                   </div>
 
                   <p>{feedState.detail}</p>
+                  {latestFrame ? (
+                    <p className="muted">
+                      Frame {latestFrame.frame.frame_index} at {latestFrame.frame.timestamp_seconds.toFixed(2)}s.
+                      Preview only; analyst verification is still required.
+                    </p>
+                  ) : null}
 
                   <dl className="live-feed-card__metrics">
                     <div>
@@ -169,7 +237,7 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
 
       {sources.length > visibleSources.length ? (
         <p className="muted">
-          Showing {hasStreamSources ? "the first five stream sources" : "the first five sources"}.
+          Showing {hasStreamSources ? "stream sources first, then frame-backed sources" : "the first five sources"}.
           Use the full source table for the complete inventory.
         </p>
       ) : null}

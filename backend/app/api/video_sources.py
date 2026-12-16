@@ -1,6 +1,8 @@
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -18,6 +20,7 @@ from app.services.job_repository import create_processing_job, job_to_schema
 from app.services.video_repository import (
     create_video_source,
     get_latest_video_frame,
+    get_source_video_frame,
     get_video_source,
     list_video_frames,
     list_video_sources,
@@ -72,6 +75,22 @@ def get_latest_source_frame(source_id: str, db: DbSession) -> VideoFrameRead:
     if frame is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video frame not found.")
     return frame
+
+
+@router.get("/{source_id}/frames/{frame_id}/image", response_class=FileResponse)
+def get_source_frame_image(source_id: str, frame_id: str, db: DbSession) -> FileResponse:
+    source = get_video_source(db, source_id)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
+    frame = get_source_video_frame(db, source_id, frame_id)
+    if frame is None or frame.storage_uri is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video frame not found.")
+    frame_path = Path(frame.storage_uri)
+    if not frame_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Video frame image is unavailable."
+        )
+    return FileResponse(frame_path, media_type="image/jpeg", filename=frame_path.name)
 
 
 @router.post("/{source_id}/start", response_model=SourceActionResponse)

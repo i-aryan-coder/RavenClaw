@@ -91,10 +91,11 @@ Phase 0 establishes the local development foundation for an academic, simulated-
 
 ## Phase 8 Capabilities
 
-- Persist audit events for operator assistant answers, refusals, and evidence-package exports.
+- Persist audit events for observation verification, analyst annotations, AI-draft reviews,
+  operator assistant answers/refusals, and evidence-package exports.
 - Export a JSON evidence package for each operator assistant interaction, including citations,
-  source evidence, safety boundaries, and generation timestamp.
-- View recent audit events in the dashboard, optionally filtered by source.
+  source evidence, recent source audit events, safety boundaries, and generation timestamp.
+- View recent audit events in the dashboard, filtered by source, action, resource type, or resource ID.
 - Enable optional API-key protection for operator and audit endpoints with `API_ACCESS_TOKEN`.
 - Capture an optional `X-Analyst-Name` request header as the audit actor; otherwise events are
   recorded as `system`.
@@ -366,11 +367,13 @@ receive only structured evidence JSON. Local model responses must return strict 
 known evidence IDs; uncited or unknown-citation responses fail closed instead of being persisted as
 answers.
 
-Use the **Phase 8 audit trail and evidence export** dashboard panel to review operator-assistant audit
-events. Each operator assistant result also includes an **Export evidence package** action that
-downloads a JSON package for external academic review or reproducibility checks. Set
-`API_ACCESS_TOKEN` in `backend\.env` to require `X-API-Key` on protected operator, audit, and metrics
-routes.
+Use the **Phase 8 audit trail and evidence export** dashboard panel to review verification and assistant
+audit events. Filter by source, action, resource type, or resource ID to reconstruct a specific analyst
+decision chain, such as an observation verification or evidence-package export. Each operator assistant
+result also includes an **Export evidence package** action that downloads a JSON package with citations,
+source evidence, recent source audit events, and safety boundaries for external academic review or
+reproducibility checks. Set `API_ACCESS_TOKEN` in `backend\.env` to require `X-API-Key` on protected
+operator, audit, and metrics routes.
 
 Use the **Phase 9 evaluation and readiness metrics** dashboard panel to check whether enough evidence
 has been extracted, reviewed, reported, queried, and audited for a credible academic demonstration.

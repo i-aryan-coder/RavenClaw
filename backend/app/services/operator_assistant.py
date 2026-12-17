@@ -22,6 +22,7 @@ from app.models import (
 from app.schemas import (
     AgentCitation,
     AgentEvidenceItem,
+    AuditEventRead,
     EvidencePackageExport,
     OperatorAssistantResponseRead,
     OperatorQueryCreate,
@@ -149,9 +150,11 @@ def operator_interaction_to_schema(
 
 def build_evidence_package_export(
     interaction: OperatorAssistantInteraction,
+    audit_events: list[AuditEventRead] | None = None,
 ) -> EvidencePackageExport:
     return EvidencePackageExport(
         interaction=operator_interaction_to_schema(interaction),
+        audit_events=audit_events or [],
         safety_boundary=[
             "Academic prototype for simulated, synthetic, public, or licensed data only.",
             "Evidence review support only; no autonomous decisions.",

@@ -13,6 +13,7 @@ from app.schemas import (
     AgentEvidenceItem,
 )
 from app.services.agent_context_builder import build_agent_evidence_packet
+from app.services.audit_repository import record_audit_event
 from app.services.llm_client import create_llm_client
 from app.services.report_safety import validate_agent_output
 
@@ -87,11 +88,25 @@ def update_agent_draft_review(
 ) -> AgentAnalysisDraft:
     from app.models import utc_now
 
+    previous_status = draft.review_status
     draft.review_status = payload.review_status
     draft.status = payload.review_status if payload.review_status != "pending" else draft.status
     draft.reviewed_by = payload.reviewed_by
     draft.review_note = payload.review_note
     draft.reviewed_at = utc_now()
+    record_audit_event(
+        db,
+        actor=payload.reviewed_by,
+        action="agent_draft_reviewed",
+        resource_type="agent_analysis_draft",
+        resource_id=draft.id,
+        source_id=draft.source_id,
+        details={
+            "previous_status": previous_status,
+            "review_status": payload.review_status,
+            "review_note": payload.review_note,
+        },
+    )
     db.commit()
     db.refresh(draft)
     return draft

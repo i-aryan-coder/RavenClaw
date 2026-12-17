@@ -314,6 +314,7 @@ export interface OperatorAssistantResponse {
 export interface EvidencePackageExport {
   export_version: string;
   interaction: OperatorAssistantResponse;
+  audit_events: AuditEvent[];
   safety_boundary: string[];
   generated_at: string;
 }
@@ -696,8 +697,26 @@ export async function exportOperatorEvidencePackage(
   );
 }
 
-export async function listAuditEvents(sourceId?: string): Promise<AuditEvent[]> {
-  const query = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
+export async function listAuditEvents(filters: {
+  sourceId?: string;
+  action?: string;
+  resourceType?: string;
+  resourceId?: string;
+} = {}): Promise<AuditEvent[]> {
+  const params = new URLSearchParams();
+  if (filters.sourceId) {
+    params.set("source_id", filters.sourceId);
+  }
+  if (filters.action) {
+    params.set("action", filters.action);
+  }
+  if (filters.resourceType) {
+    params.set("resource_type", filters.resourceType);
+  }
+  if (filters.resourceId) {
+    params.set("resource_id", filters.resourceId);
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
   const response = await request<{ items: AuditEvent[] }>(`/api/audit/events${query}`);
   return response.items;
 }

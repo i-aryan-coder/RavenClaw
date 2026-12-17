@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AnalystAnnotation, HistoricalRecord, VisualObservation
 from app.schemas import AnalystAnnotationCreate, HistoricalRecordCreate
+from app.services.audit_repository import record_audit_event
 
 
 def get_observation(db: Session, observation_id: str) -> VisualObservation | None:
@@ -21,7 +22,20 @@ def list_recent_observations(db: Session, limit: int = 100) -> list[VisualObserv
 def update_observation_verification(
     db: Session, observation: VisualObservation, verification_status: str
 ) -> VisualObservation:
+    previous_status = observation.verification_status
     observation.verification_status = verification_status
+    record_audit_event(
+        db,
+        actor="analyst",
+        action="observation_verification_updated",
+        resource_type="visual_observation",
+        resource_id=observation.id,
+        source_id=observation.source_id,
+        details={
+            "previous_status": previous_status,
+            "verification_status": verification_status,
+        },
+    )
     db.commit()
     db.refresh(observation)
     return observation
@@ -36,6 +50,17 @@ def create_annotation(
         note=payload.note,
     )
     db.add(annotation)
+    db.flush()
+    observation = db.get(VisualObservation, observation_id)
+    record_audit_event(
+        db,
+        actor=payload.analyst_name,
+        action="observation_annotation_created",
+        resource_type="analyst_annotation",
+        resource_id=annotation.id,
+        source_id=observation.source_id if observation is not None else None,
+        details={"observation_id": observation_id, "note": payload.note},
+    )
     db.commit()
     db.refresh(annotation)
     return annotation

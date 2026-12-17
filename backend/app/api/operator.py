@@ -11,7 +11,11 @@ from app.schemas import (
     OperatorAssistantResponseRead,
     OperatorQueryCreate,
 )
-from app.services.audit_repository import record_audit_event
+from app.services.audit_repository import (
+    audit_event_to_schema,
+    list_audit_events,
+    record_audit_event,
+)
 from app.services.job_repository import (
     create_processing_job,
     mark_job_completed,
@@ -105,4 +109,7 @@ def export_operator_evidence_package(
         source_id=interaction.source_id,
         details={"export_version": "evidence_package_v1"},
     )
-    return build_evidence_package_export(interaction)
+    audit_events = list_audit_events(db, source_id=interaction.source_id, limit=50)
+    return build_evidence_package_export(
+        interaction, [audit_event_to_schema(event) for event in audit_events]
+    )

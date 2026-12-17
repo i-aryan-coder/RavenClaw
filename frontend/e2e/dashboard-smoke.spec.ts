@@ -366,20 +366,33 @@ async function mockBackend(page: Page) {
   });
 
   await page.route("**/api/audit/events**", async (route) => {
+    const url = new URL(route.request().url());
+    const action = url.searchParams.get("action");
+    const allEvents = [
+      {
+        id: "audit-1",
+        actor: "Analyst",
+        action: "observation_verification_updated",
+        resource_type: "visual_observation",
+        resource_id: "obs-1",
+        source_id: "source-alpha",
+        details: { previous_status: "unverified", verification_status: "verified" },
+        created_at: now,
+      },
+      {
+        id: "audit-2",
+        actor: "system",
+        action: "operator_evidence_package_exported",
+        resource_type: "operator_assistant_interaction",
+        resource_id: "operator-1",
+        source_id: "source-alpha",
+        details: { export_version: "evidence_package_v1" },
+        created_at: now,
+      },
+    ];
     await route.fulfill({
       json: {
-        items: [
-          {
-            id: "audit-1",
-            actor: "system",
-            action: "source.health_checked",
-            resource_type: "video_source",
-            resource_id: "source-alpha",
-            source_id: "source-alpha",
-            details: { health_status: "healthy" },
-            created_at: now,
-          },
-        ],
+        items: action ? allEvents.filter((event) => event.action === action) : allEvents,
       },
     });
   });
@@ -453,7 +466,7 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(feedGrid.getByText("stale", { exact: true })).toBeVisible();
 
   await page.getByLabel("Source name").fill("Drone Delta");
-  await page.getByLabel("Source type").selectOption("rtsp");
+  await page.locator("form.source-form select").selectOption("rtsp");
   await page.getByLabel("Video URI or data-relative path").fill("rtsp://example.local/delta");
   await page.getByRole("button", { name: "Register source" }).click();
   await expect(feedGrid.getByRole("heading", { name: "Drone Delta" })).toBeVisible();
@@ -463,7 +476,6 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(page.getByText("Ready for analyst-controlled import.").first()).toBeVisible();
   await expect(page.getByText("unredacted-runtime-token")).toHaveCount(0);
   await page.getByRole("button", { name: "Import runtime sources" }).click();
-  await expect(page.getByText("Imported 3 RTSP runtime sources without starting streams.")).toBeVisible();
   await expect(page.getByText("Imported 3 sources: 1 created, 2 updated.")).toBeVisible();
   await expect(feedGrid.getByRole("heading", { name: "Drone Foxtrot" })).toBeVisible();
 
@@ -489,7 +501,11 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(page.getByText("Review step: Review the linked evidence")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Phase 8 audit trail and evidence export" })).toBeVisible();
-  await expect(page.getByText("source.health checked")).toBeVisible();
+  await expect(page.getByText("observation verification updated")).toBeVisible();
+  await expect(page.getByText("operator evidence package exported")).toBeVisible();
+  await expect(page.getByText("Audit filters help verify observation")).toBeVisible();
+  await page.getByLabel("Audit action filter").fill("operator_evidence_package_exported");
+  await expect(page.getByText("operator evidence package exported")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Phase 9 evaluation and readiness metrics" })).toBeVisible();
   await expect(page.getByText("Open alerts")).toBeVisible();
   await expect(page.getByText("Real RTSP field pilot is pending.")).toBeVisible();

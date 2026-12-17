@@ -33,13 +33,24 @@ def record_audit_event(
 
 
 def list_audit_events(
-    db: Session, source_id: str | None = None, limit: int = 100
+    db: Session,
+    source_id: str | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    limit: int = 100,
 ) -> list[AuditEvent]:
     statement: Select[tuple[AuditEvent]] = (
         select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit)
     )
     if source_id is not None:
         statement = statement.where(AuditEvent.source_id == source_id)
+    if action is not None:
+        statement = statement.where(AuditEvent.action == action)
+    if resource_type is not None:
+        statement = statement.where(AuditEvent.resource_type == resource_type)
+    if resource_id is not None:
+        statement = statement.where(AuditEvent.resource_id == resource_id)
     return list(db.scalars(statement).all())
 
 

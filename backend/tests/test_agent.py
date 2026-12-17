@@ -229,6 +229,16 @@ def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -
     assert reviewed["reviewed_by"] == "Reviewer"
     assert reviewed["review_note"] == "Needs clearer uncertainty language."
 
+    audit_response = client.get(
+        "/api/audit/events",
+        params={"action": "agent_draft_reviewed", "resource_id": draft["id"]},
+    )
+    assert audit_response.status_code == 200
+    audit_events = audit_response.json()["items"]
+    assert len(audit_events) == 1
+    assert audit_events[0]["actor"] == "Reviewer"
+    assert audit_events[0]["details"]["review_status"] == "needs_revision"
+
 
 def test_agent_safety_validator_rejects_forbidden_terms(client: TestClient, tmp_path: Path) -> None:
     from app.db.session import get_db
@@ -735,6 +745,9 @@ def test_operator_assistant_audit_and_evidence_export(
     export = export_response.json()
     assert export["export_version"] == "evidence_package_v1"
     assert export["interaction"]["id"] == interaction["id"]
+    export_actions = {event["action"] for event in export["audit_events"]}
+    assert "operator_query_answered" in export_actions
+    assert "operator_evidence_package_exported" in export_actions
     assert export["safety_boundary"]
     assert audit_response.status_code == 200
     actions = {event["action"] for event in audit_response.json()["items"]}
@@ -786,7 +799,7 @@ def test_metrics_overview_summarizes_system_readiness(
     assert metrics["verified_observation_count"] >= 1
     assert metrics["report_count"] == 1
     assert metrics["operator_interaction_count"] == 1
-    assert metrics["audit_event_count"] == 1
+    assert metrics["audit_event_count"] >= 3
     assert {item["name"] for item in metrics["verification_statuses"]}
     assert "No video sources have been registered." not in metrics["readiness_warnings"]
 

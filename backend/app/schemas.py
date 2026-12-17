@@ -574,13 +574,6 @@ class OperatorAssistantResponseList(BaseModel):
     items: list[OperatorAssistantResponseRead]
 
 
-class EvidencePackageExport(BaseModel):
-    export_version: str = "evidence_package_v1"
-    interaction: OperatorAssistantResponseRead
-    safety_boundary: list[str]
-    generated_at: datetime
-
-
 class AuditEventRead(BaseModel):
     id: str
     actor: str
@@ -594,6 +587,14 @@ class AuditEventRead(BaseModel):
 
 class AuditEventListResponse(BaseModel):
     items: list[AuditEventRead]
+
+
+class EvidencePackageExport(BaseModel):
+    export_version: str = "evidence_package_v1"
+    interaction: OperatorAssistantResponseRead
+    audit_events: list[AuditEventRead]
+    safety_boundary: list[str]
+    generated_at: datetime
 
 
 class MetricCount(BaseModel):

@@ -260,6 +260,31 @@ CHECKS = (
         ),
     ),
     Check(
+        "Verification and evidence-package audit workflow is filterable",
+        (
+            Probe(
+                Path("backend/app/services/analysis_repository.py"),
+                ("observation_verification_updated", "observation_annotation_created"),
+            ),
+            Probe(Path("backend/app/services/intelligence_agent.py"), ("agent_draft_reviewed",)),
+            Probe(
+                Path("backend/app/api/audit.py"),
+                ("action", "resource_type", "resource_id", "list_audit_events"),
+            ),
+            Probe(Path("backend/app/schemas.py"), ("audit_events: list[AuditEventRead]",)),
+            Probe(
+                Path("frontend/src/components/AuditTrailPanel.tsx"),
+                ("Audit action filter", "Audit resource type filter", "Audit resource id filter"),
+            ),
+            Probe(
+                Path("backend/tests/test_analysis.py"),
+                ("observation_verification_updated", "observation_annotation_created"),
+            ),
+            Probe(Path("backend/tests/test_agent.py"), ("agent_draft_reviewed", "export_actions")),
+            Probe(Path("README.md"), ("observation verification", "recent source audit events")),
+        ),
+    ),
+    Check(
         "Docker production smoke is repeatable from static configuration",
         (
             Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),

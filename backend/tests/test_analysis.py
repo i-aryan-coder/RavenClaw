@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.analysis import router as analysis_router
+from app.api.audit import router as audit_router
 from app.api.detections import router as detections_router
 from app.api.reports import router as reports_router
 from app.api.video_sources import router as video_sources_router
@@ -40,6 +41,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app.include_router(video_sources_router, prefix="/api")
     app.include_router(detections_router, prefix="/api")
     app.include_router(analysis_router, prefix="/api")
+    app.include_router(audit_router, prefix="/api")
     app.include_router(reports_router, prefix="/api")
 
     def override_get_db() -> Session:
@@ -103,6 +105,27 @@ def test_observation_verification_and_annotation(client: TestClient, tmp_path: P
     annotations_response = client.get(f"/api/observations/{observation_id}/annotations")
     assert annotations_response.status_code == 200
     assert annotations_response.json()["items"][0]["note"] == "Confirmed against source frame."
+
+    audit_response = client.get(
+        "/api/audit/events",
+        params={"resource_type": "visual_observation", "resource_id": observation_id},
+    )
+    assert audit_response.status_code == 200
+    audit_events = audit_response.json()["items"]
+    assert len(audit_events) == 1
+    assert audit_events[0]["action"] == "observation_verification_updated"
+    assert audit_events[0]["details"]["verification_status"] == "verified"
+
+    annotation_id = annotation_response.json()["id"]
+    annotation_audit_response = client.get(
+        "/api/audit/events",
+        params={"action": "observation_annotation_created", "resource_id": annotation_id},
+    )
+    assert annotation_audit_response.status_code == 200
+    annotation_events = annotation_audit_response.json()["items"]
+    assert len(annotation_events) == 1
+    assert annotation_events[0]["actor"] == "Reviewer"
+    assert annotation_events[0]["details"]["observation_id"] == observation_id
 
 
 def test_historical_context_matches_safe_category(client: TestClient, tmp_path: Path) -> None:

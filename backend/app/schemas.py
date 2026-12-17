@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SourceType = Literal["file", "rtsp", "webrtc", "synthetic"]
 SourceStatus = Literal["registered", "running", "stopped", "completed", "error"]
+SourceHealthStatus = Literal["healthy", "stale", "offline", "error", "pending"]
 DetectionRunStatus = Literal["queued", "running", "completed", "error"]
 ObservationCategory = Literal["vehicle_like", "person_like", "unknown_object"]
 VerificationStatus = Literal["unverified", "verified", "rejected", "needs_review"]
@@ -54,6 +55,9 @@ class VideoSourceRead(BaseModel):
     fps: float | None
     duration_seconds: float | None
     last_error: str | None
+    health_status: SourceHealthStatus
+    latest_frame_at: datetime | None
+    seconds_since_latest_frame: float | None
     created_at: datetime
     updated_at: datetime
 

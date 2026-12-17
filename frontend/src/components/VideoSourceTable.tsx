@@ -11,6 +11,13 @@ interface VideoSourceTableProps {
   onDetect: (sourceId: string, detectorName: DetectorName) => Promise<void>;
 }
 
+function formatHealthDetail(source: VideoSource): string {
+  if (source.seconds_since_latest_frame === null) {
+    return "No frame received";
+  }
+  return `${Math.round(source.seconds_since_latest_frame)}s since latest frame`;
+}
+
 export function VideoSourceTable({
   sources,
   detectorName,
@@ -58,6 +65,10 @@ export function VideoSourceTable({
               </td>
               <td>
                 <span className={`status-pill status-pill--${source.status}`}>{source.status}</span>
+                <span className={`status-pill status-pill--${source.health_status}`}>
+                  {source.health_status}
+                </span>
+                <span>{formatHealthDetail(source)}</span>
               </td>
               <td>{source.fps?.toFixed(2) ?? "-"}</td>
               <td>{source.frame_count}</td>

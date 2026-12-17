@@ -272,6 +272,7 @@ td em {
 }
 
 .status-pill--completed,
+.status-pill--healthy,
 .status-pill--running {
   color: #bbf7d0;
   background: rgba(34, 197, 94, 0.16);
@@ -280,6 +281,17 @@ td em {
 .status-pill--error {
   color: #fecaca;
   background: rgba(239, 68, 68, 0.16);
+}
+
+.status-pill--pending,
+.status-pill--stale {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.status-pill--offline {
+  color: #cbd5e1;
+  background: rgba(100, 116, 139, 0.22);
 }
 
 .status-pill--verified {
@@ -973,9 +985,15 @@ td em {
 
 .movement-event-card__metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 10px;
   margin: 0;
+}
+
+.movement-event-card__quality-note {
+  margin: 0;
+  color: #bfdbfe;
+  font-size: 0.9rem;
 }
 
 .movement-event-card__metrics dt {

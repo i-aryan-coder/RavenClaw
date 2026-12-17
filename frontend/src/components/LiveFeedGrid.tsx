@@ -45,17 +45,25 @@ function formatResolution(source: VideoSource): string {
 }
 
 function getFeedState(source: VideoSource): { label: string; detail: string; tone: string } {
-  if (source.last_error) {
+  if (source.health_status === "error" || source.last_error) {
     return {
       label: "Degraded",
-      detail: source.last_error,
+      detail: source.last_error ?? "Source reported an error state.",
       tone: "error",
+    };
+  }
+
+  if (source.health_status === "stale") {
+    return {
+      label: "Stale latest frame",
+      detail: `${Math.round(source.seconds_since_latest_frame ?? 0)}s since latest stored frame.`,
+      tone: "pending",
     };
   }
 
   if (source.extracted_frame_count > 0) {
     return {
-      label: "Metadata ready",
+      label: source.health_status === "healthy" ? "Frame evidence healthy" : "Metadata ready",
       detail: `${source.extracted_frame_count} extracted from ${source.frame_count} total frames.`,
       tone: "ready",
     };
@@ -188,6 +196,9 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
                     </div>
                     <span className={`status-pill status-pill--${source.status}`}>{source.status}</span>
                   </div>
+                  <span className={`status-pill status-pill--${source.health_status}`}>
+                    {source.health_status}
+                  </span>
 
                   <p>{feedState.detail}</p>
                   {latestFrame ? (

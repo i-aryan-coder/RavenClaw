@@ -93,6 +93,40 @@ CHECKS = (
         ),
     ),
     Check(
+        "Video source health contract exposes frame recency and stale state",
+        (
+            Probe(
+                Path("backend/app/schemas.py"),
+                ("SourceHealthStatus", "latest_frame_at", "seconds_since_latest_frame"),
+            ),
+            Probe(
+                Path("backend/app/services/video_repository.py"),
+                ("STALE_FRAME_SECONDS", "source_to_schema", "_derive_source_health"),
+            ),
+            Probe(
+                Path("backend/tests/test_video_sources.py"),
+                (
+                    "test_video_source_read_includes_pending_health_contract",
+                    "test_video_source_health_reflects_latest_frame_recency",
+                    "test_video_source_health_reports_terminal_states",
+                ),
+            ),
+        ),
+    ),
+    Check(
+        "Movement review UI displays backend quality metadata",
+        (
+            Probe(
+                Path("frontend/src/api/videoSources.ts"),
+                ("confidence_delta", "quality_score", "quality_note"),
+            ),
+            Probe(
+                Path("frontend/src/components/MovementEventsPanel.tsx"),
+                ("Quality score", "Confidence delta", "Quality note"),
+            ),
+        ),
+    ),
+    Check(
         "Docker production smoke is repeatable from static configuration",
         (
             Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),

@@ -22,6 +22,10 @@ function formatTimeRange(event: MovementEvent): string {
   return `${event.start_timestamp_seconds.toFixed(2)}s → ${event.end_timestamp_seconds.toFixed(2)}s`;
 }
 
+function formatOptionalNumber(value: number | null, digits = 2): string {
+  return value === null ? "Unavailable" : value.toFixed(digits);
+}
+
 export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [lookbackMinutes, setLookbackMinutes] = useState(30);
@@ -135,6 +139,14 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
                 <dd>{event.pixel_distance.toFixed(1)}</dd>
               </div>
               <div>
+                <dt>Quality score</dt>
+                <dd>{formatOptionalNumber(event.quality_score)}</dd>
+              </div>
+              <div>
+                <dt>Confidence delta</dt>
+                <dd>{formatOptionalNumber(event.confidence_delta)}</dd>
+              </div>
+              <div>
                 <dt>Delta x/y</dt>
                 <dd>
                   {event.bbox_delta.x.toFixed(1)} / {event.bbox_delta.y.toFixed(1)}
@@ -145,6 +157,9 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
                 <dd>{event.reviewed_by ?? "Pending"}</dd>
               </div>
             </dl>
+            {event.quality_note ? (
+              <p className="movement-event-card__quality-note">Quality note: {event.quality_note}</p>
+            ) : null}
             <textarea
               aria-label={`Movement review note for ${event.id}`}
               placeholder="Add analyst review note or rationale"

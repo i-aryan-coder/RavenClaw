@@ -145,6 +145,90 @@ def test_create_source_accepts_five_rtsp_sources(client: TestClient) -> None:
     assert {item["id"] for item in list_response.json()["items"]} == set(created_ids)
 
 
+def test_video_source_read_includes_pending_health_contract(client: TestClient) -> None:
+    response = client.post(
+        "/api/video-sources",
+        json={"name": "Pending", "source_type": "rtsp", "uri": "rtsp://example.test/pending"},
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["health_status"] == "pending"
+    assert payload["latest_frame_at"] is None
+    assert payload["seconds_since_latest_frame"] is None
+
+
+def test_video_source_health_reflects_latest_frame_recency(client: TestClient) -> None:
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "Stale", "source_type": "rtsp", "uri": "rtsp://example.test/stale"},
+    )
+    source_id = create_response.json()["id"]
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        source = db.get(VideoSource, source_id)
+        assert source is not None
+        source.status = "running"
+        db.add(
+            VideoFrame(
+                source_id=source_id,
+                frame_index=0,
+                timestamp_seconds=0,
+                storage_uri=None,
+                width=1,
+                height=1,
+                created_at=utc_now().replace(year=2000),
+            )
+        )
+        db.commit()
+
+    stale_response = client.get(f"/api/video-sources/{source_id}")
+    assert stale_response.status_code == 200
+    assert stale_response.json()["health_status"] == "stale"
+    assert stale_response.json()["seconds_since_latest_frame"] > 120
+
+
+def test_video_source_health_reports_terminal_states(client: TestClient) -> None:
+    source_ids: dict[str, str] = {}
+    source_statuses = {"Complete": "completed", "Stopped": "stopped", "Broken": "error"}
+    for name, status_value in source_statuses.items():
+        create_response = client.post(
+            "/api/video-sources",
+            json={"name": name, "source_type": "rtsp", "uri": f"rtsp://example.test/{name}"},
+        )
+        source_ids[status_value] = create_response.json()["id"]
+
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        for status_value, source_id in source_ids.items():
+            source = db.get(VideoSource, source_id)
+            assert source is not None
+            source.status = status_value
+            if status_value == "error":
+                source.last_error = "capture failed"
+            if status_value == "completed":
+                db.add(
+                    VideoFrame(
+                        source_id=source_id,
+                        frame_index=0,
+                        timestamp_seconds=0,
+                        storage_uri=None,
+                        width=1,
+                        height=1,
+                        created_at=utc_now(),
+                    )
+                )
+        db.commit()
+
+    completed_response = client.get(f"/api/video-sources/{source_ids['completed']}")
+    stopped_response = client.get(f"/api/video-sources/{source_ids['stopped']}")
+    error_response = client.get(f"/api/video-sources/{source_ids['error']}")
+
+    assert completed_response.json()["health_status"] == "healthy"
+    assert stopped_response.json()["health_status"] == "offline"
+    assert error_response.json()["health_status"] == "error"
+
+
 def test_rtsp_start_samples_latest_frame_and_updates_status(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

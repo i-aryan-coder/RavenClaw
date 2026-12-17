@@ -163,12 +163,38 @@ Run the production image targets with:
 
 ```powershell
 $env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+$env:API_ACCESS_TOKEN="replace-with-at-least-32-random-characters"
 docker compose -f docker-compose.prod.yml up --build
 ```
 
 The production overlay serves the compiled React dashboard through Nginx on http://localhost:8080,
 proxies `/api/*` and `/health*` to the backend, uses structured JSON backend logs, and exposes
 separate liveness (`/health/live`) and readiness (`/health/ready`) endpoints for orchestration.
+
+Before a field-readiness smoke test, confirm these local-only production settings:
+
+1. `APP_ENV=production` is set through `backend\.env.production.example` or an equivalent private
+   environment file.
+2. `BACKEND_CORS_ORIGINS` names the dashboard origin explicitly; do not use `*` in production.
+3. `API_ACCESS_TOKEN` is strong, private, and supplied to protected API calls as `X-API-Key`.
+4. `POSTGRES_PASSWORD` is supplied outside source control before starting `docker-compose.prod.yml`.
+5. `FRAME_OUTPUT_ROOT` and the `./data:/data` volume have enough local disk for 24 hours of sampled
+   frames and evidence metadata.
+
+Production smoke sequence:
+
+```powershell
+docker compose -f docker-compose.prod.yml up --build
+curl.exe http://localhost:8080/health/live
+curl.exe http://localhost:8080/health/ready
+curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8080/api/metrics/overview
+```
+
+Then register 3-5 approved RTSP sources, start each source, verify the dashboard source health moves
+from pending to healthy or stale, and confirm the latest-frame grid, movement review quality metadata,
+audit trail, jobs panel, and readiness metrics all update from stored evidence. Real RTSP validation,
+real local-model validation, Alembic migrations, and browser E2E automation remain explicit
+field-readiness blockers until configured and validated in the target deployment environment.
 
 ## Safe Sample Videos
 

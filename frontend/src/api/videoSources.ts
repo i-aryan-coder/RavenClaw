@@ -1,5 +1,6 @@
 export type SourceType = "file" | "rtsp" | "webrtc" | "synthetic";
 export type SourceStatus = "registered" | "running" | "stopped" | "completed" | "error";
+export type SourceHealthStatus = "healthy" | "stale" | "offline" | "error" | "pending";
 
 export interface VideoSource {
   id: string;
@@ -15,6 +16,9 @@ export interface VideoSource {
   fps: number | null;
   duration_seconds: number | null;
   last_error: string | null;
+  health_status: SourceHealthStatus;
+  latest_frame_at: string | null;
+  seconds_since_latest_frame: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +104,9 @@ export interface MovementEvent {
   event_type: string;
   pixel_distance: number;
   bbox_delta: Record<string, number>;
+  confidence_delta: number | null;
+  quality_score: number | null;
+  quality_note: string | null;
   summary: string;
   verification_status: VerificationStatus;
   reviewed_by: string | null;

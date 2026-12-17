@@ -10,7 +10,8 @@ from app.models import (
     VideoSource,
     VisualObservation,
 )
-from app.schemas import AgentDraftGenerate, AgentEvidenceItem, AgentEvidencePacket, VideoSourceRead
+from app.schemas import AgentDraftGenerate, AgentEvidenceItem, AgentEvidencePacket
+from app.services.video_repository import get_latest_video_frame, source_to_schema
 
 FORBIDDEN_OUTPUTS = [
     "target selection",
@@ -67,7 +68,7 @@ def build_agent_evidence_packet(
         )
 
     return AgentEvidencePacket(
-        source=VideoSourceRead.model_validate(source),
+        source=source_to_schema(source, get_latest_video_frame(db, source.id)),
         evidence=evidence,
         constraints={
             "allowed_categories": ALLOWED_CATEGORIES,

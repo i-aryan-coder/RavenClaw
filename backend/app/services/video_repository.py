@@ -1,11 +1,13 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models import VideoFrame, VideoSource
-from app.schemas import VideoSourceCreate
+from app.schemas import SourceHealthStatus, VideoSourceCreate, VideoSourceRead
+
+STALE_FRAME_SECONDS = 120.0
 
 
 def create_video_source(
@@ -31,6 +33,40 @@ def list_video_sources(db: Session) -> list[VideoSource]:
     return list(db.scalars(select(VideoSource).order_by(VideoSource.created_at.desc())).all())
 
 
+def source_to_schema(
+    source: VideoSource, latest_frame: VideoFrame | None = None
+) -> VideoSourceRead:
+    latest_frame_at = latest_frame.created_at if latest_frame else None
+    seconds_since_latest_frame = _seconds_since(latest_frame_at)
+    return VideoSourceRead(
+        id=source.id,
+        name=source.name,
+        source_type=source.source_type,
+        uri=source.uri,
+        status=source.status,
+        frame_sample_rate=source.frame_sample_rate,
+        frame_count=source.frame_count,
+        extracted_frame_count=source.extracted_frame_count,
+        width=source.width,
+        height=source.height,
+        fps=source.fps,
+        duration_seconds=source.duration_seconds,
+        last_error=source.last_error,
+        health_status=_derive_source_health(source, seconds_since_latest_frame),
+        latest_frame_at=latest_frame_at,
+        seconds_since_latest_frame=seconds_since_latest_frame,
+        created_at=source.created_at,
+        updated_at=source.updated_at,
+    )
+
+
+def list_video_source_schemas(db: Session) -> list[VideoSourceRead]:
+    return [
+        source_to_schema(source, get_latest_video_frame(db, source.id))
+        for source in list_video_sources(db)
+    ]
+
+
 def list_video_frames(db: Session, source_id: str, limit: int = 100) -> list[VideoFrame]:
     statement: Select[tuple[VideoFrame]] = (
         select(VideoFrame)
@@ -49,6 +85,31 @@ def get_latest_video_frame(db: Session, source_id: str) -> VideoFrame | None:
         .limit(1)
     )
     return db.scalar(statement)
+
+
+def _seconds_since(value: datetime | None) -> float | None:
+    if value is None:
+        return None
+    comparable = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return max(0.0, (datetime.now(UTC) - comparable).total_seconds())
+
+
+def _derive_source_health(
+    source: VideoSource, seconds_since_latest_frame: float | None
+) -> SourceHealthStatus:
+    if source.status == "error":
+        return "error"
+    if source.status == "running":
+        if seconds_since_latest_frame is None:
+            return "pending"
+        if seconds_since_latest_frame > STALE_FRAME_SECONDS:
+            return "stale"
+        return "healthy"
+    if source.status == "completed":
+        return "healthy" if seconds_since_latest_frame is not None else "pending"
+    if source.status == "stopped":
+        return "offline"
+    return "pending"
 
 
 def get_source_video_frame(db: Session, source_id: str, frame_id: str) -> VideoFrame | None:

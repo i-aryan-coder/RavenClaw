@@ -23,7 +23,8 @@ from app.services.video_repository import (
     get_source_video_frame,
     get_video_source,
     list_video_frames,
-    list_video_sources,
+    list_video_source_schemas,
+    source_to_schema,
 )
 
 router = APIRouter(prefix="/video-sources", tags=["video sources"])
@@ -38,12 +39,12 @@ def create_source(payload: VideoSourceCreate, db: DbSession) -> VideoSourceRead:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Local video file does not exist under the configured data root.",
         )
-    return create_video_source(db, payload, settings.default_frame_sample_rate)
+    return source_to_schema(create_video_source(db, payload, settings.default_frame_sample_rate))
 
 
 @router.get("", response_model=VideoSourceListResponse)
 def list_sources(db: DbSession) -> VideoSourceListResponse:
-    return VideoSourceListResponse(items=list_video_sources(db))
+    return VideoSourceListResponse(items=list_video_source_schemas(db))
 
 
 @router.get("/{source_id}", response_model=VideoSourceRead)
@@ -51,7 +52,7 @@ def get_source(source_id: str, db: DbSession) -> VideoSourceRead:
     source = get_video_source(db, source_id)
     if source is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
-    return source
+    return source_to_schema(source, get_latest_video_frame(db, source.id))
 
 
 @router.get("/{source_id}/frames", response_model=VideoFrameListResponse)
@@ -103,7 +104,10 @@ def start_source(
     if source is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
     if source.status == "running":
-        return SourceActionResponse(source=source, message="Source is already running.")
+        return SourceActionResponse(
+            source=source_to_schema(source, get_latest_video_frame(db, source.id)),
+            message="Source is already running.",
+        )
 
     source.status = "registered"
     source.last_error = None
@@ -120,7 +124,7 @@ def start_source(
     )
     background_tasks.add_task(extract_frames_for_source, source_id, job.id)
     return SourceActionResponse(
-        source=source,
+        source=source_to_schema(source, get_latest_video_frame(db, source.id)),
         message="Frame extraction started.",
         job=job_to_schema(job),
     )
@@ -133,5 +137,7 @@ def stop_source(source_id: str, db: DbSession) -> SourceActionResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
     source = request_stop(db, source)
     message = "Stop requested." if source.status == "stopped" else "Source was not running."
-    return SourceActionResponse(source=source, message=message)
+    return SourceActionResponse(
+        source=source_to_schema(source, get_latest_video_frame(db, source.id)), message=message
+    )
 

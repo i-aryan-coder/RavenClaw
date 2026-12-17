@@ -228,6 +228,31 @@ The multi-feed workflow starts/stops capture only for source records selected by
 per-source results, and summarizes frame-recency health for evidence review. It does not direct drones,
 identify targets, recommend engagement, or provide operational action guidance.
 
+### 24-hour rolling frame retention cleanup
+
+`RTSP_FRAME_RETENTION_HOURS` defaults to `24` and bounds local frame evidence stored under
+`FRAME_OUTPUT_ROOT`. RTSP extraction prunes opportunistically during capture, and production deployments
+should also run scheduled cleanup so quiet or stopped sources do not retain expired frames.
+
+For Docker production, start the retention worker profile alongside the backend stack:
+
+```powershell
+docker compose -f docker-compose.prod.yml --profile retention up -d backend-retention-worker
+```
+
+The worker runs `python -m app.retention_worker`, records a `frame_retention_cleanup` processing job for
+each pass, emits an audit event, and repeats every `RETENTION_CLEANUP_INTERVAL_SECONDS` seconds. The
+same cleanup is available as a protected manual endpoint for runbooks and host schedulers such as
+Windows Task Scheduler:
+
+```powershell
+curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"retention_hours":24}' http://localhost:8000/api/maintenance/retention/cleanup
+```
+
+The response includes per-source removed-frame counts, deleted-file counts, missing-file counts, and the
+completed job record. Cleanup removes only expired local frame files and database frame rows for privacy
+and storage control; it does not modify analyst observations, alerts, reports, or operational conclusions.
+
 ### Production database migrations
 
 Development and test startup can still create missing tables automatically for fast local iteration.
@@ -249,10 +274,11 @@ Production smoke sequence:
 
 ```powershell
 docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
-docker compose -f docker-compose.prod.yml up --build
+docker compose -f docker-compose.prod.yml --profile retention up --build
 curl.exe http://localhost:8080/health/live
 curl.exe http://localhost:8080/health/ready
 curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8080/api/metrics/overview
+curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"retention_hours":24}' http://localhost:8080/api/maintenance/retention/cleanup
 ```
 
 Run the deterministic browser smoke separately from the frontend workspace. The Playwright spec mocks

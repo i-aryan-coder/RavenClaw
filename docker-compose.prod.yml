@@ -69,6 +69,30 @@ services:
     volumes:
       - ./data:/data
 
+  backend-retention-worker:
+    build:
+      context: ./backend
+      target: runtime
+    profiles:
+      - retention
+    env_file:
+      - ./backend/.env
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATA_ROOT: /data
+      FRAME_OUTPUT_ROOT: /data/frames
+      DATABASE_URL: postgresql+psycopg://drone_intel:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for production}@postgres:5432/drone_intel
+      REDIS_URL: redis://redis:6379/0
+      RTSP_FRAME_RETENTION_HOURS: 24
+      RETENTION_CLEANUP_INTERVAL_SECONDS: 3600
+    command: python -m app.retention_worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./data:/data
+
   frontend:
     build:
       context: ./frontend

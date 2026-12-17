@@ -118,6 +118,32 @@ class ProcessingJobListResponse(BaseModel):
     items: list[ProcessingJobRead]
 
 
+class RetentionCleanupRequest(BaseModel):
+    source_ids: list[str] | None = None
+    retention_hours: int | None = Field(default=None, gt=0, le=168)
+    actor: str = Field(default="system-retention-cleanup", min_length=1, max_length=120)
+
+
+class RetentionCleanupSourceResult(BaseModel):
+    source_id: str
+    source_name: str
+    pruned_frame_count: int
+    deleted_file_count: int
+    missing_file_count: int
+
+
+class RetentionCleanupResponse(BaseModel):
+    retention_hours: int
+    cutoff_at: datetime
+    source_count: int
+    total_pruned_frames: int
+    total_deleted_files: int
+    total_missing_files: int
+    items: list[RetentionCleanupSourceResult]
+    job: ProcessingJobRead
+    safety_boundary: str
+
+
 class VideoSourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     source_type: SourceType = "file"

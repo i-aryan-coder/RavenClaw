@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     rtsp_reconnect_delay_seconds: float = 0.5
     rtsp_max_frames_per_run: int = 300
     rtsp_frame_retention_hours: int = 24
+    retention_cleanup_interval_seconds: int = 3600
     rtsp_sources_json: str = ""
     yolo_model_path: str | None = None
     yolo_default_confidence_threshold: float = 0.35
@@ -70,6 +71,13 @@ class Settings(BaseSettings):
     def validate_operator_assistant_timeout(cls, value: float) -> float:
         if value <= 0:
             raise ValueError("OPERATOR_ASSISTANT_REQUEST_TIMEOUT_SECONDS must be greater than 0")
+        return value
+
+    @field_validator("rtsp_frame_retention_hours", "retention_cleanup_interval_seconds")
+    @classmethod
+    def validate_positive_retention_setting(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("retention settings must be greater than 0")
         return value
 
     @model_validator(mode="after")

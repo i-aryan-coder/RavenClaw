@@ -161,6 +161,39 @@ CHECKS = (
         ),
     ),
     Check(
+        "24-hour rolling frame retention cleanup is schedulable and auditable",
+        (
+            Probe(
+                Path("backend/app/services/retention_cleanup.py"),
+                ("frame_retention_cleanup", "run_retention_cleanup", "record_audit_event"),
+            ),
+            Probe(
+                Path("backend/app/api/maintenance.py"),
+                ("/retention/cleanup", "require_api_key", "RetentionCleanupResponse"),
+            ),
+            Probe(
+                Path("backend/app/retention_worker.py"),
+                ("retention_cleanup_interval_seconds", "run_retention_cleanup", "run_forever"),
+            ),
+            Probe(
+                Path("backend/tests/test_retention_cleanup.py"),
+                (
+                    "test_retention_cleanup_prunes_old_frames_and_files",
+                    "test_retention_cleanup_endpoint_requires_api_key",
+                    "test_retention_cleanup_limits_to_selected_sources",
+                ),
+            ),
+            Probe(
+                Path("docker-compose.prod.yml"),
+                ("backend-retention-worker", "RETENTION_CLEANUP_INTERVAL_SECONDS", "python -m app.retention_worker"),
+            ),
+            Probe(
+                Path("README.md"),
+                ("24-hour rolling frame retention cleanup", "api/maintenance/retention/cleanup", "frame_retention_cleanup"),
+            ),
+        ),
+    ),
+    Check(
         "Movement review UI displays backend quality metadata",
         (
             Probe(

@@ -100,17 +100,17 @@ CHECKS = (
             Probe(Path("backend/.env.production.example"), ("RTSP_SOURCES_JSON=",)),
             Probe(
                 Path("backend/app/api/runtime.py"),
-                ("/rtsp-sources/preview", "require_api_key", "rtsp_sources_json"),
+                ("/rtsp-sources/preview", "/rtsp-sources/import", "require_api_key", "rtsp_sources_json"),
             ),
             Probe(
                 Path("backend/app/services/rtsp_runtime_config.py"),
-                ("build_rtsp_runtime_preview", "<redacted>", "RTSP_SOURCES_JSON"),
+                ("build_rtsp_runtime_preview", "import_rtsp_runtime_sources", "<redacted>", "RTSP_SOURCES_JSON"),
             ),
             Probe(
                 Path("backend/tests/test_rtsp_runtime_config.py"),
-                ("test_rtsp_runtime_preview_redacts_credentials_and_query_tokens", "secret"),
+                ("test_rtsp_runtime_import_creates_sources_without_leaking_tokens", "test_rtsp_runtime_import_refuses_to_update_running_sources"),
             ),
-            Probe(Path("README.md"), ("RTSP_SOURCES_JSON", "rtsp-sources/preview")),
+            Probe(Path("README.md"), ("RTSP_SOURCES_JSON", "rtsp-sources/preview", "rtsp-sources/import")),
         ),
     ),
     Check(

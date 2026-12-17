@@ -1,13 +1,29 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from app.schemas import RtspRuntimePreviewResponse, RtspRuntimeSourcePreview
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import VideoSource
+from app.schemas import (
+    RtspRuntimeImportItem,
+    RtspRuntimeImportResponse,
+    RtspRuntimePreviewResponse,
+    RtspRuntimeSourcePreview,
+)
 
 MIN_RTSP_SOURCES = 3
 MAX_RTSP_SOURCES = 5
+
+
+class RtspRuntimeImportError(ValueError):
+    def __init__(self, issues: list[str], *, conflict: bool = False) -> None:
+        super().__init__("; ".join(issues))
+        self.issues = issues
+        self.conflict = conflict
 
 
 def build_rtsp_runtime_preview(raw_sources_json: str) -> RtspRuntimePreviewResponse:
@@ -53,6 +69,70 @@ def build_rtsp_runtime_preview(raw_sources_json: str) -> RtspRuntimePreviewRespo
         valid_count=sum(1 for item in items if item.valid),
         items=items,
         issues=response_issues,
+    )
+
+
+def import_rtsp_runtime_sources(
+    db: Session, raw_sources_json: str, default_frame_sample_rate: float
+) -> RtspRuntimeImportResponse:
+    preview = build_rtsp_runtime_preview(raw_sources_json)
+    blocking_issues = [*preview.issues]
+    for item in preview.items:
+        blocking_issues.extend(f"Source {item.index}: {issue}" for issue in item.issues)
+    if not preview.configured or blocking_issues or preview.valid_count != preview.source_count:
+        raise RtspRuntimeImportError(blocking_issues or ["RTSP_SOURCES_JSON is not importable."])
+
+    source_definitions = _source_definitions(raw_sources_json)
+    existing_by_name = _existing_sources_by_name(db, [source["name"] for source in source_definitions])
+    running_sources = [name for name, source in existing_by_name.items() if source.status == "running"]
+    if running_sources:
+        running_names = ", ".join(sorted(running_sources))
+        raise RtspRuntimeImportError(
+            [f"Stop running RTSP sources before updating them: {running_names}."],
+            conflict=True,
+        )
+
+    created_count = 0
+    updated_count = 0
+    imported_items: list[RtspRuntimeImportItem] = []
+    for source_definition in source_definitions:
+        existing_source = existing_by_name.get(source_definition["name"])
+        if existing_source is None:
+            source = VideoSource(
+                name=source_definition["name"],
+                source_type="rtsp",
+                uri=source_definition["uri"],
+                frame_sample_rate=default_frame_sample_rate,
+            )
+            db.add(source)
+            db.flush()
+            action: Literal["created", "updated"] = "created"
+            created_count += 1
+        else:
+            existing_source.source_type = "rtsp"
+            existing_source.uri = source_definition["uri"]
+            existing_source.status = "registered"
+            existing_source.last_error = None
+            source = existing_source
+            action = "updated"
+            updated_count += 1
+        imported_items.append(
+            RtspRuntimeImportItem(
+                source_id=source.id,
+                name=source.name,
+                action=action,
+                uri_redacted=_redact_rtsp_uri(source_definition["uri"]),
+            )
+        )
+
+    db.commit()
+    return RtspRuntimeImportResponse(
+        success=True,
+        imported_count=len(imported_items),
+        created_count=created_count,
+        updated_count=updated_count,
+        items=imported_items,
+        message="RTSP runtime sources imported. Streams were not started automatically.",
     )
 
 
@@ -120,5 +200,23 @@ def _redact_rtsp_uri(uri: str) -> str:
 
     redacted_query = ""
     if parsed.query:
-        redacted_query = urlencode([(key, "<redacted>") for key, _ in parse_qsl(parsed.query, keep_blank_values=True)])
+        redacted_query = urlencode(
+            [(key, "<redacted>") for key, _ in parse_qsl(parsed.query, keep_blank_values=True)]
+        )
     return urlunsplit((parsed.scheme, netloc, parsed.path, redacted_query, ""))
+
+
+def _source_definitions(raw_sources_json: str) -> list[dict[str, str]]:
+    parsed = json.loads(raw_sources_json.strip())
+    return [
+        {"name": _string_field(value, "name"), "uri": _string_field(value, "uri")}
+        for value in parsed
+        if isinstance(value, dict)
+    ]
+
+
+def _existing_sources_by_name(db: Session, names: list[str]) -> dict[str, VideoSource]:
+    if not names:
+        return {}
+    sources = db.scalars(select(VideoSource).where(VideoSource.name.in_(names))).all()
+    return {source.name: source for source in sources}

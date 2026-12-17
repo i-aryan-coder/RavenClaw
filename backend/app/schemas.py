@@ -77,6 +77,26 @@ class RtspRuntimePreviewResponse(BaseModel):
     )
 
 
+class RtspRuntimeImportItem(BaseModel):
+    source_id: str
+    name: str
+    action: Literal["created", "updated"]
+    uri_redacted: str
+
+
+class RtspRuntimeImportResponse(BaseModel):
+    success: bool
+    imported_count: int
+    created_count: int
+    updated_count: int
+    items: list[RtspRuntimeImportItem]
+    message: str
+    safety_boundary: str = (
+        "RTSP source import stores private environment configuration in the local database for "
+        "evidence collection only; responses redact credentials and do not start streams."
+    )
+
+
 class ProcessingJobRead(BaseModel):
     id: str
     job_type: str

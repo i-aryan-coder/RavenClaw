@@ -181,7 +181,7 @@ Before a field-readiness smoke test, confirm these local-only production setting
 5. `FRAME_OUTPUT_ROOT` and the `./data:/data` volume have enough local disk for 24 hours of sampled
    frames and evidence metadata.
 
-### Private RTSP runtime source preview
+### Private RTSP runtime source preview and import
 
 Keep real RTSP stream URLs and tokens out of source control. Configure approved streams only through
 private runtime environment data with `RTSP_SOURCES_JSON`, using placeholder-free values in your local
@@ -202,8 +202,17 @@ curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8000/api/runtime
 ```
 
 The preview endpoint validates the expected 3-5 RTSP sources, redacts URI credentials and query values,
-and returns source names plus sanitized URI structure only. Register sources through the dashboard or API
-after this preview is clean; this MVP batch intentionally does not auto-register or import private URLs.
+and returns source names plus sanitized URI structure only.
+
+After the preview is clean, import those private runtime sources into local `VideoSource` records:
+
+```powershell
+curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8000/api/runtime/rtsp-sources/import
+```
+
+The import is all-or-nothing: invalid preview results are rejected without partial writes. Existing sources
+with the same name are updated, new names are created, and running sources must be stopped before their
+connection settings can be changed. Import responses redact credentials and do not start streams automatically.
 
 ### Production database migrations
 

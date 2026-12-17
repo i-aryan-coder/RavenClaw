@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app import main as app_main
 from app.api import health as health_api
 from app.main import create_app
 
@@ -70,4 +71,38 @@ def test_readiness_returns_unavailable_when_database_unavailable(monkeypatch) ->
     payload = response.json()
     assert payload["status"] == "unavailable"
     assert payload["database"] == "unavailable"
+
+
+def test_development_startup_creates_schema(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(app_main.settings, "app_env", "development")
+    monkeypatch.setattr(
+        app_main.Base.metadata,
+        "create_all",
+        lambda *args, **kwargs: calls.append({"args": args, "kwargs": kwargs}),
+    )
+
+    with TestClient(create_app()) as client:
+        response = client.get("/health/live")
+
+    assert response.status_code == 200
+    assert len(calls) == 1
+
+
+def test_production_startup_requires_migrations_instead_of_create_all(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(app_main.settings, "app_env", "production")
+    monkeypatch.setattr(
+        app_main.Base.metadata,
+        "create_all",
+        lambda *args, **kwargs: calls.append({"args": args, "kwargs": kwargs}),
+    )
+
+    with TestClient(create_app()) as client:
+        response = client.get("/health/live")
+
+    assert response.status_code == 200
+    assert calls == []
 

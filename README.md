@@ -181,20 +181,47 @@ Before a field-readiness smoke test, confirm these local-only production setting
 5. `FRAME_OUTPUT_ROOT` and the `./data:/data` volume have enough local disk for 24 hours of sampled
    frames and evidence metadata.
 
+### Production database migrations
+
+Development and test startup can still create missing tables automatically for fast local iteration.
+Production startup does not rely on automatic schema creation; run Alembic migrations explicitly before
+starting or upgrading the production stack.
+
+Build the backend image and apply the current schema revision:
+
+```powershell
+$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
+```
+
+For backup/restore discipline, take a database backup and preserve the `./data` evidence volume before
+running future migrations. If a migration fails, stop the backend, restore the database and evidence
+volume from the matching backup, then rerun the migration after fixing the root cause.
+
 Production smoke sequence:
 
 ```powershell
+docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
 docker compose -f docker-compose.prod.yml up --build
 curl.exe http://localhost:8080/health/live
 curl.exe http://localhost:8080/health/ready
 curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8080/api/metrics/overview
 ```
 
+Run the deterministic browser smoke separately from the frontend workspace. The Playwright spec mocks
+backend API responses, so it validates dashboard production-smoke UI paths without cameras, RTSP
+feeds, or a running backend:
+
+```powershell
+Set-Location .\frontend
+npm run test:e2e
+```
+
 Then register 3-5 approved RTSP sources, start each source, verify the dashboard source health moves
 from pending to healthy or stale, and confirm the latest-frame grid, movement review quality metadata,
-audit trail, jobs panel, and readiness metrics all update from stored evidence. Real RTSP validation,
-real local-model validation, Alembic migrations, and browser E2E automation remain explicit
-field-readiness blockers until configured and validated in the target deployment environment.
+audit trail, jobs panel, and readiness metrics all update from stored evidence. Real RTSP validation
+and real local-model validation remain explicit field-readiness blockers until configured and
+validated in the target deployment environment.
 
 ## Safe Sample Videos
 

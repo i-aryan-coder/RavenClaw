@@ -3,6 +3,7 @@ Name: drone-intel-backend
 Version: 0.1.0
 Summary: FastAPI backend for the academic drone intelligence prototype.
 Requires-Python: >=3.11
+Requires-Dist: alembic>=1.13.0
 Requires-Dist: fastapi>=0.115.0
 Requires-Dist: opencv-python-headless>=4.10.0
 Requires-Dist: pydantic-settings>=2.6.0

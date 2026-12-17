@@ -28,7 +28,8 @@ logger = logging.getLogger("app.requests")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    Base.metadata.create_all(bind=engine)
+    if settings.app_env != "production":
+        Base.metadata.create_all(bind=engine)
     yield
 
 

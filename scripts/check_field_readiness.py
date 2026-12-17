@@ -51,22 +51,24 @@ CHECKS = (
     ),
     Check(
         "Database migration readiness has an explicit migration flow",
-        (Probe(Path("alembic.ini")), Probe(Path("backend/alembic.ini"))),
-        warn_only=True,
-        any_of=True,
-        missing_message=(
-            "No Alembic/migration config found; current startup schema creation is "
-            "acceptable for prototype smoke only."
+        (
+            Probe(Path("backend/alembic.ini"), ("script_location = alembic",)),
+            Probe(Path("backend/alembic/env.py"), ("target_metadata = Base.metadata", "settings.database_url")),
+            Probe(Path("backend/alembic/versions/202512170001_initial_schema.py"), ("revision: str = \"202512170001\"", "video_sources", "processing_jobs")),
+            Probe(Path("docker-compose.prod.yml"), ("backend-migrate", "alembic upgrade head")),
+            Probe(Path("README.md"), ("docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate", "Production database migrations")),
         ),
     ),
     Check(
         "Browser E2E smoke is automated",
-        (Probe(Path("frontend/package.json"), ("playwright",)), Probe(Path("frontend/package.json"), ("cypress",))),
+        (
+            Probe(Path("frontend/package.json"), ("@playwright/test", "test:e2e")),
+            Probe(Path("frontend/playwright.config.ts"), ("webServer", "Desktop Chrome")),
+            Probe(Path("frontend/e2e/dashboard-smoke.spec.ts"), ("dashboard production smoke", "mockBackend")),
+        ),
         warn_only=True,
-        any_of=True,
         missing_message=(
-            "No Playwright/Cypress/Selenium coverage detected; keep browser smoke manual "
-            "unless dependency approval is granted."
+            "No deterministic browser E2E smoke detected; keep browser smoke manual unless dependency approval is granted."
         ),
     ),
     Check(

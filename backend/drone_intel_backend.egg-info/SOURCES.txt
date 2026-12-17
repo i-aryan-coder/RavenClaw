@@ -13,9 +13,11 @@ app/api/jobs.py
 app/api/metrics.py
 app/api/operator.py
 app/api/reports.py
+app/api/tracking.py
 app/api/video_sources.py
 app/core/__init__.py
 app/core/config.py
+app/core/logging.py
 app/core/security.py
 app/db/__init__.py
 app/db/base.py
@@ -36,6 +38,7 @@ app/services/operator_assistant.py
 app/services/operator_policy.py
 app/services/report_repository.py
 app/services/report_safety.py
+app/services/tracking_repository.py
 app/services/video_repository.py
 app/services/yolo_detector.py
 drone_intel_backend.egg-info/PKG-INFO
@@ -45,7 +48,10 @@ drone_intel_backend.egg-info/requires.txt
 drone_intel_backend.egg-info/top_level.txt
 tests/test_agent.py
 tests/test_analysis.py
+tests/test_config.py
 tests/test_detections.py
 tests/test_health.py
+tests/test_tracking.py
 tests/test_video_sources.py
 tests/test_yolo_dataset_cleaning.py
+tests/test_yolo_dataset_inspection.py

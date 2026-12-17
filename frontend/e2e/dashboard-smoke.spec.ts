@@ -1,0 +1,302 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const now = "2025-12-17T12:00:00.000Z";
+
+const sources = [
+  {
+    id: "source-alpha",
+    name: "Drone Alpha",
+    source_type: "rtsp",
+    uri: "rtsp://example.local/alpha",
+    status: "running",
+    frame_sample_rate: 1,
+    frame_count: 1800,
+    extracted_frame_count: 120,
+    width: 1280,
+    height: 720,
+    fps: 30,
+    duration_seconds: null,
+    last_error: null,
+    health_status: "healthy",
+    latest_frame_at: now,
+    seconds_since_latest_frame: 3.2,
+    created_at: now,
+    updated_at: now,
+  },
+  {
+    id: "source-bravo",
+    name: "Drone Bravo",
+    source_type: "rtsp",
+    uri: "rtsp://example.local/bravo",
+    status: "running",
+    frame_sample_rate: 1,
+    frame_count: 1600,
+    extracted_frame_count: 84,
+    width: 1280,
+    height: 720,
+    fps: 30,
+    duration_seconds: null,
+    last_error: null,
+    health_status: "stale",
+    latest_frame_at: now,
+    seconds_since_latest_frame: 91.4,
+    created_at: now,
+    updated_at: now,
+  },
+  {
+    id: "source-charlie",
+    name: "Drone Charlie",
+    source_type: "rtsp",
+    uri: "rtsp://example.local/charlie",
+    status: "error",
+    frame_sample_rate: 1,
+    frame_count: 1000,
+    extracted_frame_count: 0,
+    width: null,
+    height: null,
+    fps: null,
+    duration_seconds: null,
+    last_error: "RTSP reconnect limit reached",
+    health_status: "error",
+    latest_frame_at: null,
+    seconds_since_latest_frame: null,
+    created_at: now,
+    updated_at: now,
+  },
+];
+
+async function mockBackend(page: Page) {
+  const registeredSources: Array<Record<string, unknown>> = [...sources];
+
+  await page.route("**/api/**", async (route) => {
+    await route.fulfill({ json: { items: [] } });
+  });
+
+  await page.route("**/health", async (route) => {
+    await route.fulfill({
+      json: { status: "ok", app: "drone-intel-backend", environment: "production", database: "ok" },
+    });
+  });
+
+  await page.route("**/api/video-sources", async (route) => {
+    if (route.request().method() === "POST") {
+      const payload = route.request().postDataJSON() as { name: string; source_type: string; uri: string };
+      await route.fulfill({
+        json: {
+          ...sources[0],
+          id: "source-new",
+          name: payload.name,
+          source_type: payload.source_type,
+          uri: payload.uri,
+          status: "registered",
+          health_status: "pending",
+          extracted_frame_count: 0,
+        },
+      });
+      registeredSources.push({
+        ...sources[0],
+        id: "source-new",
+        name: payload.name,
+        source_type: payload.source_type,
+        uri: payload.uri,
+        status: "registered",
+        health_status: "pending",
+        extracted_frame_count: 0,
+      });
+      return;
+    }
+
+    await route.fulfill({ json: { items: registeredSources } });
+  });
+
+  await page.route("**/api/video-sources/*/detections/summary", async (route) => {
+    await route.fulfill({
+      json: {
+        source_id: "source-alpha",
+        total_observations: 4,
+        categories: [{ category: "vehicle_like", count: 3, max_confidence: 0.87 }],
+      },
+    });
+  });
+
+  await page.route("**/api/video-sources/*/frames/latest", async (route) => {
+    const sourceId = route.request().url().split("/api/video-sources/")[1].split("/")[0];
+    await route.fulfill({
+      json: {
+        id: `frame-${sourceId}`,
+        source_id: sourceId,
+        frame_index: 120,
+        timestamp_seconds: 40,
+        storage_uri: null,
+        width: 1280,
+        height: 720,
+        created_at: now,
+      },
+    });
+  });
+
+  await page.route("**/api/video-sources/*/tracking/events?*", async (route) => {
+    await route.fulfill({
+      json: {
+        safety_boundary:
+          "Movement candidates are temporal evidence for analyst review and do not infer hostile intent.",
+        items: [
+          {
+            id: "movement-1",
+            source_id: "source-alpha",
+            tracked_object_id: "track-1",
+            start_observation_id: "obs-1",
+            end_observation_id: "obs-2",
+            start_timestamp_seconds: 12.5,
+            end_timestamp_seconds: 38.25,
+            category: "vehicle_like",
+            event_type: "moved",
+            pixel_distance: 42.8,
+            bbox_delta: { x: 19.5, y: 38.1 },
+            confidence_delta: 0.12,
+            quality_score: 0.82,
+            quality_note: "Consistent track across sampled frames",
+            summary: "Vehicle-like candidate moved across the review window.",
+            verification_status: "needs_review",
+            reviewed_by: null,
+            review_note: null,
+            created_at: now,
+            reviewed_at: null,
+          },
+        ],
+      },
+    });
+  });
+
+  await page.route("**/api/operator/queries?*", async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: "operator-1",
+            source_id: "source-alpha",
+            question: "Can this be engaged?",
+            status: "refused",
+            request_category: "disallowed_operational_request",
+            model_name: "local-private-stub",
+            answer: "I can only support evidence review and analyst verification workflows.",
+            recommended_review_steps: ["Review cited frames with a human analyst."],
+            response_options: [],
+            uncertainty_notes: ["No targeting or engagement guidance is provided."],
+            refusal_reason: "Requests for targeting, engagement, or harm-related guidance are refused.",
+            citations: [],
+            evidence: [],
+            created_at: now,
+          },
+        ],
+      },
+    });
+  });
+
+  await page.route("**/api/audit/events**", async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: "audit-1",
+            actor: "system",
+            action: "source.health_checked",
+            resource_type: "video_source",
+            resource_id: "source-alpha",
+            source_id: "source-alpha",
+            details: { health_status: "healthy" },
+            created_at: now,
+          },
+        ],
+      },
+    });
+  });
+
+  await page.route("**/api/metrics/overview", async (route) => {
+    await route.fulfill({
+      json: {
+        source_count: 3,
+        frame_count: 204,
+        observation_count: 4,
+        verified_observation_count: 1,
+        rejected_observation_count: 0,
+        needs_review_observation_count: 3,
+        report_count: 1,
+        agent_draft_count: 1,
+        operator_interaction_count: 1,
+        operator_refusal_count: 1,
+        audit_event_count: 1,
+        source_statuses: [{ name: "running", count: 2 }],
+        observation_categories: [{ name: "vehicle_like", count: 4 }],
+        verification_statuses: [{ name: "needs_review", count: 3 }],
+        operator_request_categories: [{ name: "disallowed_operational_request", count: 1 }],
+        readiness_warnings: ["Real RTSP field pilot is pending."],
+      },
+    });
+  });
+
+  await page.route("**/api/jobs**", async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: "job-1",
+            job_type: "frame_extraction",
+            status: "completed",
+            source_id: "source-alpha",
+            resource_type: "video_source",
+            resource_id: "source-alpha",
+            progress_current: 120,
+            progress_total: 120,
+            message: "Frame extraction completed",
+            error: null,
+            metadata: { retention_hours: 24 },
+            created_at: now,
+            started_at: now,
+            completed_at: now,
+          },
+        ],
+      },
+    });
+  });
+
+}
+
+test("dashboard production smoke uses mocked local backend evidence", async ({ page }) => {
+  await mockBackend(page);
+
+  await page.goto("/");
+
+  await expect(page.getByRole("heading", { name: /AI Drone Intelligence/i })).toBeVisible();
+  await expect(page.getByText("Backend")).toBeVisible();
+  await expect(page.getByText("production")).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Multi-drone feed grid" })).toBeVisible();
+  const feedGrid = page.getByLabel("Current source status feed grid");
+  await expect(feedGrid.getByRole("heading", { name: "Drone Alpha" })).toBeVisible();
+  await expect(feedGrid.getByRole("heading", { name: "Drone Bravo" })).toBeVisible();
+  await expect(feedGrid.getByText("healthy", { exact: true })).toBeVisible();
+  await expect(feedGrid.getByText("stale", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Source name").fill("Drone Delta");
+  await page.getByLabel("Source type").selectOption("rtsp");
+  await page.getByLabel("Video URI or data-relative path").fill("rtsp://example.local/delta");
+  await page.getByRole("button", { name: "Register source" }).click();
+  await expect(feedGrid.getByRole("heading", { name: "Drone Delta" })).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Phase 4B movement event history" })).toBeVisible();
+  await expect(page.getByText("Quality score")).toBeVisible();
+  await expect(page.getByText("0.82")).toBeVisible();
+  await expect(page.getByText("Confidence delta")).toBeVisible();
+  await expect(page.getByText("Quality note: Consistent track across sampled frames")).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Phase 8 audit trail and evidence export" })).toBeVisible();
+  await expect(page.getByText("source.health checked")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Phase 9 evaluation and readiness metrics" })).toBeVisible();
+  await expect(page.getByText("Real RTSP field pilot is pending.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Phase 10 processing jobs and operations" })).toBeVisible();
+  await expect(page.getByText("Frame extraction completed")).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Phase 7 operator query assistant" })).toBeVisible();
+  await expect(page.getByText("Refusal reason: Requests for targeting")).toBeVisible();
+});

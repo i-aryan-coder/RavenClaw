@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AgentAnalysisDraft,
+    AnalystAlert,
     AuditEvent,
     IntelligenceReport,
     OperatorAssistantInteraction,
@@ -33,6 +34,8 @@ def build_system_metrics_overview(db: Session) -> SystemMetricsOverview:
         db, OperatorAssistantInteraction.id, OperatorAssistantInteraction.status == "refused"
     )
     audit_count = _count_rows(db, AuditEvent.id)
+    alert_count = _count_rows(db, AnalystAlert.id)
+    open_alert_count = _count_filtered(db, AnalystAlert.id, AnalystAlert.status == "open")
 
     return SystemMetricsOverview(
         source_count=source_count,
@@ -46,6 +49,8 @@ def build_system_metrics_overview(db: Session) -> SystemMetricsOverview:
         operator_interaction_count=operator_count,
         operator_refusal_count=refusal_count,
         audit_event_count=audit_count,
+        alert_count=alert_count,
+        open_alert_count=open_alert_count,
         source_statuses=_group_counts(db, VideoSource.status),
         observation_categories=_group_counts(db, VisualObservation.category),
         verification_statuses=_group_counts(db, VisualObservation.verification_status),
@@ -61,6 +66,7 @@ def build_system_metrics_overview(db: Session) -> SystemMetricsOverview:
             report_count=report_count,
             operator_count=operator_count,
             audit_count=audit_count,
+            open_alert_count=open_alert_count,
         ),
     )
 
@@ -90,6 +96,7 @@ def _build_readiness_warnings(
     report_count: int,
     operator_count: int,
     audit_count: int,
+    open_alert_count: int,
 ) -> list[str]:
     warnings: list[str] = []
     if source_count == 0:
@@ -108,4 +115,6 @@ def _build_readiness_warnings(
         warnings.append("No operator assistant interactions have been recorded.")
     if audit_count == 0:
         warnings.append("No audit events have been recorded.")
+    if open_alert_count > 0:
+        warnings.append("Some analyst alerts remain open for human review.")
     return warnings

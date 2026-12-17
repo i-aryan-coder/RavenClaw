@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.agent import router as agent_router
+from app.api.alerts import router as alerts_router
 from app.api.analysis import router as analysis_router
 from app.api.audit import router as audit_router
 from app.api.detections import router as detections_router
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(analysis_router, prefix="/api")
     app.include_router(reports_router, prefix="/api")
     app.include_router(tracking_router, prefix="/api")
+    app.include_router(alerts_router, prefix="/api")
     app.include_router(agent_router, prefix="/api")
     app.include_router(operator_router, prefix="/api")
     app.include_router(audit_router, prefix="/api")

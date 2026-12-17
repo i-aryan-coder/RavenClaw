@@ -219,9 +219,10 @@ npm run test:e2e
 
 Then register 3-5 approved RTSP sources, start each source, verify the dashboard source health moves
 from pending to healthy or stale, and confirm the latest-frame grid, movement review quality metadata,
-audit trail, jobs panel, and readiness metrics all update from stored evidence. Real RTSP validation
-and real local-model validation remain explicit field-readiness blockers until configured and
-validated in the target deployment environment.
+evidence-bounded analyst alerts, audit trail, jobs panel, and readiness metrics all update from stored
+evidence. Keep RTSP credentials in private runtime configuration only; do not commit tokenized stream
+URLs. Real RTSP validation and real local-model validation remain explicit field-readiness blockers
+until configured and validated in the target deployment environment.
 
 ## Safe Sample Videos
 
@@ -255,6 +256,11 @@ Use the **Phase 4 analyst review and historical context** dashboard panel to:
 4. Add analyst notes explaining the verification decision.
 5. Add synthetic historical records for later comparison.
 6. Retrieve matching historical records for an observation.
+
+Use the **Phase 4C evidence-bounded analyst alerts** dashboard panel to create alerts from persisted
+movement events, filter open/acknowledged/resolved alerts, and record analyst acknowledgement or
+resolution notes. Alerts link back to stored movement evidence and are triage records for human review
+only; they do not infer hostile intent, recommend engagement, or provide operational direction.
 
 Use the **Phase 5 evidence-grounded reports** dashboard panel to generate a persisted report for a
 source. The report is an analyst-assistance summary only. It cites stored evidence, flags unresolved

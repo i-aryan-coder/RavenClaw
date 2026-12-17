@@ -935,44 +935,58 @@ td em {
 
 .movement-panel,
 .movement-event-list,
-.movement-event-card {
+.movement-event-card,
+.alerts-panel,
+.alert-list,
+.alert-card,
+.alert-create-card {
   display: grid;
   gap: 16px;
 }
 
-.movement-event-list {
+.movement-event-list,
+.alert-list {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
 }
 
-.movement-event-card {
+.movement-event-card,
+.alert-card,
+.alert-create-card {
   border: 1px solid rgba(103, 232, 249, 0.18);
   border-radius: 18px;
   padding: 18px;
   background: rgba(15, 23, 42, 0.72);
 }
 
-.movement-event-card header {
+.movement-event-card header,
+.alert-card header {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   justify-content: space-between;
 }
 
-.movement-event-card header div {
+.movement-event-card header div,
+.alert-card header div {
   display: grid;
   gap: 4px;
 }
 
-.movement-event-card strong {
+.movement-event-card strong,
+.alert-card strong,
+.alert-create-card h3 {
   color: #f8fafc;
 }
 
 .movement-event-card header span,
+.alert-card header span,
 .movement-event-card dd {
   color: #93c5fd;
 }
 
-.movement-event-card textarea {
+.movement-event-card textarea,
+.alert-card textarea,
+.alert-create-card textarea {
   width: 100%;
   min-height: 84px;
   border: 1px solid rgba(148, 163, 184, 0.35);
@@ -981,6 +995,21 @@ td em {
   color: #f8fafc;
   background: rgba(15, 23, 42, 0.92);
   resize: vertical;
+}
+
+.alerts-panel select,
+.alert-create-card select {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.alert-create-card label {
+  display: grid;
+  gap: 8px;
+  color: #bfdbfe;
 }
 
 .movement-event-card__metrics {
@@ -1014,6 +1043,17 @@ td em {
 .status-pill--running {
   color: #fde68a;
   background: rgba(245, 158, 11, 0.16);
+}
+
+.status-pill--open,
+.status-pill--acknowledged {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.status-pill--resolved {
+  color: #bbf7d0;
+  background: rgba(34, 197, 94, 0.16);
 }
 
 .status-pill--completed {

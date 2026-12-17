@@ -60,6 +60,9 @@ class VideoSource(Base):
     movement_events: Mapped[list["MovementEvent"]] = relationship(
         back_populates="source", cascade="all, delete-orphan"
     )
+    analyst_alerts: Mapped[list["AnalystAlert"]] = relationship(
+        back_populates="source", cascade="all, delete-orphan"
+    )
 
 
 class VideoFrame(Base):
@@ -376,6 +379,31 @@ class AuditEvent(Base):
     )
     details_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AnalystAlert(Base):
+    __tablename__ = "analyst_alerts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    source_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("video_sources.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    alert_type: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    severity: Mapped[str] = mapped_column(String(32), index=True, nullable=False, default="medium")
+    status: Mapped[str] = mapped_column(String(32), index=True, nullable=False, default="open")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    evidence_resource_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    recommended_review_step: Mapped[str] = mapped_column(Text, nullable=False)
+    safety_boundary: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    acknowledged_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    source: Mapped[VideoSource] = relationship(back_populates="analyst_alerts")
 
 
 class ProcessingJob(Base):

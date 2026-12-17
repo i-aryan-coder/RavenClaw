@@ -72,6 +72,8 @@ export interface ObservationSummary {
 }
 
 export type VerificationStatus = "unverified" | "verified" | "rejected" | "needs_review";
+export type AlertSeverity = "low" | "medium" | "high";
+export type AlertStatus = "open" | "acknowledged" | "resolved";
 
 export interface VisualObservation {
   id: string;
@@ -118,6 +120,25 @@ export interface MovementEvent {
 export interface MovementEventList {
   items: MovementEvent[];
   safety_boundary: string;
+}
+
+export interface AnalystAlert {
+  id: string;
+  source_id: string;
+  alert_type: string;
+  severity: AlertSeverity;
+  status: AlertStatus;
+  title: string;
+  summary: string;
+  evidence_resource_type: string;
+  evidence_resource_id: string;
+  recommended_review_step: string;
+  safety_boundary: string;
+  created_at: string;
+  acknowledged_by: string | null;
+  acknowledged_note: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
 }
 
 export interface AnalystAnnotation {
@@ -264,6 +285,8 @@ export interface SystemMetricsOverview {
   operator_interaction_count: number;
   operator_refusal_count: number;
   audit_event_count: number;
+  alert_count: number;
+  open_alert_count: number;
   source_statuses: MetricCount[];
   observation_categories: MetricCount[];
   verification_statuses: MetricCount[];
@@ -418,6 +441,55 @@ export async function reviewMovementEvent(
     },
   );
   return response.event;
+}
+
+export async function listAnalystAlerts(sourceId?: string, status?: AlertStatus): Promise<AnalystAlert[]> {
+  const params = new URLSearchParams();
+  if (sourceId) {
+    params.set("source_id", sourceId);
+  }
+  if (status) {
+    params.set("status", status);
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const response = await request<{ items: AnalystAlert[] }>(`/api/alerts${query}`);
+  return response.items;
+}
+
+export async function createMovementAlert(
+  sourceId: string,
+  eventId: string,
+  severity: AlertSeverity,
+  note?: string,
+): Promise<AnalystAlert> {
+  const response = await request<{ alert: AnalystAlert; message: string }>(
+    `/api/alerts/movement-events/${sourceId}/${eventId}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        severity,
+        analyst_name: "Analyst",
+        note: note?.trim() || null,
+      }),
+    },
+  );
+  return response.alert;
+}
+
+export async function updateAnalystAlertStatus(
+  alertId: string,
+  status: AlertStatus,
+  note?: string,
+): Promise<AnalystAlert> {
+  const response = await request<{ alert: AnalystAlert; message: string }>(`/api/alerts/${alertId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      status,
+      analyst_name: "Analyst",
+      note: note?.trim() || null,
+    }),
+  });
+  return response.alert;
 }
 
 export async function getHistoricalContext(

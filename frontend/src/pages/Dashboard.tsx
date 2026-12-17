@@ -15,6 +15,7 @@ import {
   type VideoSourceCreate,
 } from "../api/videoSources";
 import { AgentDraftPanel } from "../components/AgentDraftPanel";
+import { AnalystAlertsPanel } from "../components/AnalystAlertsPanel";
 import { AnalystReviewPanel } from "../components/AnalystReviewPanel";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { DetectionSummaryPanel } from "../components/DetectionSummaryPanel";
@@ -172,6 +173,11 @@ export function Dashboard() {
       <section className="panel full-width-panel">
         <h2>Phase 4B movement event history</h2>
         <MovementEventsPanel sources={sources} />
+      </section>
+
+      <section className="panel full-width-panel">
+        <h2>Phase 4C evidence-bounded analyst alerts</h2>
+        <AnalystAlertsPanel sources={sources} />
       </section>
 
       <section className="panel full-width-panel">

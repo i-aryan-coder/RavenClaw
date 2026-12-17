@@ -102,6 +102,14 @@ export function SystemMetricsPanel() {
               <span>Audit events</span>
               <strong>{metrics.audit_event_count}</strong>
             </article>
+            <article>
+              <span>Analyst alerts</span>
+              <strong>{metrics.alert_count}</strong>
+            </article>
+            <article>
+              <span>Open alerts</span>
+              <strong>{metrics.open_alert_count}</strong>
+            </article>
           </div>
 
           <div className="metrics-breakdown-grid">

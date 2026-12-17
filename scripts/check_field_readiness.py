@@ -129,6 +129,31 @@ CHECKS = (
         ),
     ),
     Check(
+        "Evidence-bounded analyst alerts are wired through backend and dashboard",
+        (
+            Probe(
+                Path("backend/app/api/alerts.py"),
+                ("/movement-events/{source_id}/{event_id}", "require_api_key", "MovementAlertCreate"),
+            ),
+            Probe(
+                Path("backend/app/services/alert_repository.py"),
+                ("Analyst alerts are evidence triage", "analyst_alert_created", "analyst verification"),
+            ),
+            Probe(
+                Path("backend/tests/test_alerts.py"),
+                ("test_movement_alert_creation_is_evidence_scoped_and_audited", "test_alert_status_update_records_acknowledgement_resolution_and_metrics"),
+            ),
+            Probe(
+                Path("frontend/src/components/AnalystAlertsPanel.tsx"),
+                ("Create alert from movement evidence", "evidence triage for human review only"),
+            ),
+            Probe(
+                Path("frontend/e2e/dashboard-smoke.spec.ts"),
+                ("Phase 4C evidence-bounded analyst alerts", "Movement event needs analyst review"),
+            ),
+        ),
+    ),
+    Check(
         "Docker production smoke is repeatable from static configuration",
         (
             Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),

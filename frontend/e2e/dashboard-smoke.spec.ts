@@ -168,6 +168,34 @@ async function mockBackend(page: Page) {
     });
   });
 
+  await page.route("**/api/alerts**", async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: "alert-1",
+            source_id: "source-alpha",
+            alert_type: "movement_event",
+            severity: "medium",
+            status: "open",
+            title: "Movement event needs analyst review",
+            summary: "Vehicle-like movement evidence needs human analyst verification.",
+            evidence_resource_type: "movement_event",
+            evidence_resource_id: "movement-1",
+            recommended_review_step: "Review the linked evidence and document analyst verification before any response planning.",
+            safety_boundary:
+              "Analyst alerts are evidence triage for human review only; they do not infer hostile intent, identify targets, recommend engagement, or provide operational direction.",
+            created_at: now,
+            acknowledged_by: null,
+            acknowledged_note: null,
+            acknowledged_at: null,
+            resolved_at: null,
+          },
+        ],
+      },
+    });
+  });
+
   await page.route("**/api/operator/queries?*", async (route) => {
     await route.fulfill({
       json: {
@@ -226,6 +254,8 @@ async function mockBackend(page: Page) {
         operator_interaction_count: 1,
         operator_refusal_count: 1,
         audit_event_count: 1,
+        alert_count: 1,
+        open_alert_count: 1,
         source_statuses: [{ name: "running", count: 2 }],
         observation_categories: [{ name: "vehicle_like", count: 4 }],
         verification_statuses: [{ name: "needs_review", count: 3 }],
@@ -290,9 +320,15 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(page.getByText("Confidence delta")).toBeVisible();
   await expect(page.getByText("Quality note: Consistent track across sampled frames")).toBeVisible();
 
+  await expect(page.getByRole("heading", { name: "Phase 4C evidence-bounded analyst alerts" })).toBeVisible();
+  await expect(page.getByText("Movement event needs analyst review")).toBeVisible();
+  await expect(page.getByText("Vehicle-like movement evidence needs human analyst verification.")).toBeVisible();
+  await expect(page.getByText("Review step: Review the linked evidence")).toBeVisible();
+
   await expect(page.getByRole("heading", { name: "Phase 8 audit trail and evidence export" })).toBeVisible();
   await expect(page.getByText("source.health checked")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Phase 9 evaluation and readiness metrics" })).toBeVisible();
+  await expect(page.getByText("Open alerts")).toBeVisible();
   await expect(page.getByText("Real RTSP field pilot is pending.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Phase 10 processing jobs and operations" })).toBeVisible();
   await expect(page.getByText("Frame extraction completed")).toBeVisible();

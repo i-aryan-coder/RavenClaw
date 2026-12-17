@@ -11,6 +11,50 @@ ObservationCategory = Literal["vehicle_like", "person_like", "unknown_object"]
 VerificationStatus = Literal["unverified", "verified", "rejected", "needs_review"]
 ProcessingJobStatus = Literal["queued", "running", "completed", "error"]
 TrackingStatus = Literal["active", "archived"]
+AlertSeverity = Literal["low", "medium", "high"]
+AlertStatus = Literal["open", "acknowledged", "resolved"]
+
+
+class AnalystAlertRead(BaseModel):
+    id: str
+    source_id: str
+    alert_type: str
+    severity: AlertSeverity
+    status: AlertStatus
+    title: str
+    summary: str
+    evidence_resource_type: str
+    evidence_resource_id: str
+    recommended_review_step: str
+    safety_boundary: str
+    created_at: datetime
+    acknowledged_by: str | None
+    acknowledged_note: str | None
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AnalystAlertListResponse(BaseModel):
+    items: list[AnalystAlertRead]
+
+
+class MovementAlertCreate(BaseModel):
+    severity: AlertSeverity = "medium"
+    analyst_name: str = Field(default="system", min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class AnalystAlertUpdate(BaseModel):
+    status: AlertStatus
+    analyst_name: str = Field(min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class AnalystAlertActionResponse(BaseModel):
+    alert: AnalystAlertRead
+    message: str
 
 
 class ProcessingJobRead(BaseModel):
@@ -452,6 +496,8 @@ class SystemMetricsOverview(BaseModel):
     operator_interaction_count: int
     operator_refusal_count: int
     audit_event_count: int
+    alert_count: int
+    open_alert_count: int
     source_statuses: list[MetricCount]
     observation_categories: list[MetricCount]
     verification_statuses: list[MetricCount]

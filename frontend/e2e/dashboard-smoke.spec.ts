@@ -109,6 +109,84 @@ async function mockBackend(page: Page) {
     await route.fulfill({ json: { items: registeredSources } });
   });
 
+  await page.route("**/api/runtime/rtsp-sources/preview", async (route) => {
+    await route.fulfill({
+      json: {
+        configured: true,
+        source_count: 3,
+        valid_count: 3,
+        items: [
+          {
+            index: 0,
+            name: "Drone Delta",
+            uri_redacted: "rtsp://example.local/live/delta?token=%3Credacted%3E",
+            valid: true,
+            issues: [],
+          },
+          {
+            index: 1,
+            name: "Drone Echo",
+            uri_redacted: "rtsp://example.local/live/echo?token=%3Credacted%3E",
+            valid: true,
+            issues: [],
+          },
+          {
+            index: 2,
+            name: "Drone Foxtrot",
+            uri_redacted: "rtsp://example.local/live/foxtrot?token=%3Credacted%3E",
+            valid: true,
+            issues: [],
+          },
+        ],
+        issues: [],
+        safety_boundary:
+          "RTSP runtime configuration is private environment data for evidence collection only; preview responses redact credentials and do not write sources to the database.",
+      },
+    });
+  });
+
+  await page.route("**/api/runtime/rtsp-sources/import", async (route) => {
+    registeredSources.push({
+      ...sources[0],
+      id: "source-foxtrot",
+      name: "Drone Foxtrot",
+      uri: "rtsp://example.local/live/foxtrot",
+      status: "registered",
+      health_status: "pending",
+    });
+    await route.fulfill({
+      json: {
+        success: true,
+        imported_count: 3,
+        created_count: 1,
+        updated_count: 2,
+        message: "Imported 3 RTSP runtime sources without starting streams.",
+        safety_boundary:
+          "RTSP source import stores private environment configuration in the local database for evidence collection only; responses redact credentials and do not start streams.",
+        items: [
+          {
+            source_id: "source-alpha",
+            name: "Drone Delta",
+            action: "updated",
+            uri_redacted: "rtsp://example.local/live/delta?token=%3Credacted%3E",
+          },
+          {
+            source_id: "source-bravo",
+            name: "Drone Echo",
+            action: "updated",
+            uri_redacted: "rtsp://example.local/live/echo?token=%3Credacted%3E",
+          },
+          {
+            source_id: "source-foxtrot",
+            name: "Drone Foxtrot",
+            action: "created",
+            uri_redacted: "rtsp://example.local/live/foxtrot?token=%3Credacted%3E",
+          },
+        ],
+      },
+    });
+  });
+
   await page.route("**/api/video-sources/*/detections/summary", async (route) => {
     await route.fulfill({
       json: {
@@ -313,6 +391,15 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await page.getByLabel("Video URI or data-relative path").fill("rtsp://example.local/delta");
   await page.getByRole("button", { name: "Register source" }).click();
   await expect(feedGrid.getByRole("heading", { name: "Drone Delta" })).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "RTSP runtime preview and import" })).toBeVisible();
+  await expect(page.getByText("rtsp://example.local/live/delta?token=%3Credacted%3E")).toBeVisible();
+  await expect(page.getByText("Ready for analyst-controlled import.").first()).toBeVisible();
+  await expect(page.getByText("unredacted-runtime-token")).toHaveCount(0);
+  await page.getByRole("button", { name: "Import runtime sources" }).click();
+  await expect(page.getByText("Imported 3 RTSP runtime sources without starting streams.")).toBeVisible();
+  await expect(page.getByText("Imported 3 sources: 1 created, 2 updated.")).toBeVisible();
+  await expect(feedGrid.getByRole("heading", { name: "Drone Foxtrot" })).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Phase 4B movement event history" })).toBeVisible();
   await expect(page.getByText("Quality score")).toBeVisible();

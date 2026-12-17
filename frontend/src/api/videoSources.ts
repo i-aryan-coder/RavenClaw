@@ -41,6 +41,40 @@ export interface VideoSourceCreate {
   frame_sample_rate?: number;
 }
 
+export interface RtspRuntimeSourcePreview {
+  index: number;
+  name: string;
+  uri_redacted: string;
+  valid: boolean;
+  issues: string[];
+}
+
+export interface RtspRuntimePreviewResponse {
+  configured: boolean;
+  source_count: number;
+  valid_count: number;
+  items: RtspRuntimeSourcePreview[];
+  issues: string[];
+  safety_boundary: string;
+}
+
+export interface RtspRuntimeImportItem {
+  source_id: string;
+  name: string;
+  action: "created" | "updated";
+  uri_redacted: string;
+}
+
+export interface RtspRuntimeImportResponse {
+  success: boolean;
+  imported_count: number;
+  created_count: number;
+  updated_count: number;
+  items: RtspRuntimeImportItem[];
+  message: string;
+  safety_boundary: string;
+}
+
 export type DetectionRunStatus = "queued" | "running" | "completed" | "error";
 export type DetectorName = "baseline_cv" | "yolo";
 
@@ -323,7 +357,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
-    const detail = typeof payload?.detail === "string" ? payload.detail : response.statusText;
+    const detail = Array.isArray(payload?.detail)
+      ? payload.detail.join(" ")
+      : typeof payload?.detail === "string"
+        ? payload.detail
+        : response.statusText;
     throw new Error(detail);
   }
 
@@ -339,6 +377,16 @@ export async function createVideoSource(payload: VideoSourceCreate): Promise<Vid
   return request<VideoSource>("/api/video-sources", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function getRtspRuntimePreview(): Promise<RtspRuntimePreviewResponse> {
+  return request<RtspRuntimePreviewResponse>("/api/runtime/rtsp-sources/preview");
+}
+
+export async function importRtspRuntimeSources(): Promise<RtspRuntimeImportResponse> {
+  return request<RtspRuntimeImportResponse>("/api/runtime/rtsp-sources/import", {
+    method: "POST",
   });
 }
 

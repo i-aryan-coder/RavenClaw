@@ -24,6 +24,7 @@ import { MovementEventsPanel } from "../components/MovementEventsPanel";
 import { OperatorAssistantPanel } from "../components/OperatorAssistantPanel";
 import { ProcessingJobsPanel } from "../components/ProcessingJobsPanel";
 import { ReportPanel } from "../components/ReportPanel";
+import { RtspRuntimePanel } from "../components/RtspRuntimePanel";
 import { SourceRegistrationForm } from "../components/SourceRegistrationForm";
 import { StatusCard } from "../components/StatusCard";
 import { SystemMetricsPanel } from "../components/SystemMetricsPanel";
@@ -142,6 +143,10 @@ export function Dashboard() {
             recommendations.
           </p>
         </article>
+      </section>
+
+      <section className="panel full-width-panel">
+        <RtspRuntimePanel onImported={refreshSources} />
       </section>
 
       <section className="panel full-width-panel">

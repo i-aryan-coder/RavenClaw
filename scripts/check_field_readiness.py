@@ -285,6 +285,37 @@ CHECKS = (
         ),
     ),
     Check(
+        "Production runbook and full local smoke are executable",
+        (
+            Probe(
+                Path("scripts/run_local_production_smoke.py"),
+                (
+                    "--preflight-only",
+                    "run_production_stack",
+                    "run_http_smoke",
+                    "run_browser_smoke",
+                    "safe_env_snapshot",
+                ),
+            ),
+            Probe(
+                Path("backend/tests/test_production_smoke.py"),
+                (
+                    "test_preflight_allows_missing_runtime_secrets",
+                    "test_full_smoke_requires_runtime_secrets",
+                    "test_safe_env_snapshot_redacts_sensitive_values",
+                ),
+            ),
+            Probe(
+                Path("README.md"),
+                (
+                    "Full local production smoke sequence",
+                    "scripts\\run_local_production_smoke.py",
+                    "--preflight-only",
+                ),
+            ),
+        ),
+    ),
+    Check(
         "Docker production smoke is repeatable from static configuration",
         (
             Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),

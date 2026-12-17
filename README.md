@@ -124,6 +124,15 @@ Phase 0 establishes the local development foundation for an academic, simulated-
 - Display recent processing jobs in the dashboard while preserving human review, evidence grounding,
   and non-targeting safety boundaries.
 
+## Production Smoke and Runbook Capabilities
+
+- Provide a single local production smoke runner at `scripts\run_local_production_smoke.py`.
+- Keep runtime secrets in environment variables and print only redacted secret status.
+- Run production migration, production Docker stack startup, health/readiness probes, protected metrics,
+  retention cleanup, and deterministic dashboard smoke from one documented command.
+- Support `--preflight-only` for safe host readiness checks without starting services or requiring private
+  credentials.
+
 ## Repository Layout
 
 ```text
@@ -271,7 +280,27 @@ For backup/restore discipline, take a database backup and preserve the `./data` 
 running future migrations. If a migration fails, stop the backend, restore the database and evidence
 volume from the matching backup, then rerun the migration after fixing the root cause.
 
-Production smoke sequence:
+Full local production smoke sequence:
+
+```powershell
+$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+$env:API_ACCESS_TOKEN="replace-with-at-least-32-random-characters"
+& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py
+```
+
+The smoke runner executes the migration service, starts the production stack with the retention worker,
+waits for liveness and readiness through the Nginx frontend on http://localhost:8080, calls protected
+metrics and retention cleanup with `X-API-Key`, then runs the deterministic Playwright dashboard smoke.
+It prints only redacted runtime secret status and never logs API tokens, database passwords, or RTSP
+source JSON.
+
+Before starting services on a shared workstation, run the preflight-only check:
+
+```powershell
+& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py --preflight-only
+```
+
+The equivalent manual sequence remains useful for debugging individual steps:
 
 ```powershell
 docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate

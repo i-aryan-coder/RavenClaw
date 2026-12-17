@@ -23,9 +23,13 @@ from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
+from app.models import VideoFrame, VisualObservation
+from app.schemas import MovementEventCreate
 from app.services import baseline_detector, frame_extractor, yolo_detector
 from app.services.agent_context_builder import build_agent_evidence_packet
+from app.services.alert_repository import create_movement_alert
 from app.services.report_safety import validate_agent_output
+from app.services.tracking_repository import create_movement_event
 
 
 @pytest.fixture()
@@ -127,6 +131,64 @@ def create_agent_fixture(client: TestClient, tmp_path: Path) -> dict[str, object
         "record_id": record["id"],
         "report_id": report["id"],
     }
+
+
+def add_temporal_agent_evidence(
+    client: TestClient, fixture: dict[str, object]
+) -> dict[str, str]:
+    override = client.app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+    try:
+        start_observation = db.get(VisualObservation, fixture["observation_id"])
+        assert start_observation is not None
+        end_frame = VideoFrame(
+            source_id=str(fixture["source_id"]),
+            frame_index=start_observation.frame_index + 1,
+            timestamp_seconds=start_observation.timestamp_seconds + 60.0,
+            width=96,
+            height=64,
+        )
+        db.add(end_frame)
+        db.flush()
+        end_observation = VisualObservation(
+            run_id=start_observation.run_id,
+            source_id=start_observation.source_id,
+            frame_id=end_frame.id,
+            frame_index=end_frame.frame_index,
+            timestamp_seconds=end_frame.timestamp_seconds,
+            category=start_observation.category,
+            label=start_observation.label,
+            confidence=min(0.99, start_observation.confidence + 0.01),
+            bbox_x=start_observation.bbox_x + 12.0,
+            bbox_y=start_observation.bbox_y + 8.0,
+            bbox_width=start_observation.bbox_width,
+            bbox_height=start_observation.bbox_height,
+            verification_status="needs_review",
+            evidence_uri=start_observation.evidence_uri,
+        )
+        db.add(end_observation)
+        db.flush()
+        event = create_movement_event(
+            db,
+            str(fixture["source_id"]),
+            MovementEventCreate(
+                start_observation_id=start_observation.id,
+                end_observation_id=end_observation.id,
+            ),
+            start_observation,
+            end_observation,
+        )
+        alert = create_movement_alert(
+            db,
+            event,
+            severity="high",
+            analyst_name="Reviewer",
+            note="Prioritize evidence review.",
+        )
+        return {"movement_event_id": event.id, "alert_id": alert.id}
+    finally:
+        db.close()
 
 
 def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -> None:
@@ -235,6 +297,66 @@ def test_operator_assistant_answers_safe_review_question(
     assert answer["response_options"]
     assert fixture["observation_id"] in evidence_ids
     assert cited_ids <= evidence_ids
+
+
+def test_operator_assistant_answers_temporal_movement_and_alert_question(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    temporal = add_temporal_agent_evidence(client, fixture)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What moved in the last 30 minutes and which alerts need review?",
+            "lookback_minutes": 30,
+            "max_movement_events": 5,
+            "max_alerts": 5,
+            "alert_status": "open",
+        },
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    evidence_by_kind = {item["kind"]: item["id"] for item in answer["evidence"]}
+    evidence_ids = {item["id"] for item in answer["evidence"]}
+    cited_ids = {
+        item_id for citation in answer["citations"] for item_id in citation["evidence_ids"]
+    }
+    assert answer["status"] == "answered"
+    assert evidence_by_kind["movement_event"] == temporal["movement_event_id"]
+    assert evidence_by_kind["analyst_alert"] == temporal["alert_id"]
+    assert temporal["movement_event_id"] in evidence_ids
+    assert temporal["alert_id"] in evidence_ids
+    assert cited_ids <= evidence_ids
+    assert "30 minute" in answer["answer"]
+    assert "movement candidate" in answer["answer"]
+    assert "analyst alert" in answer["answer"]
+
+
+def test_operator_assistant_refuses_operational_temporal_question(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    add_temporal_agent_evidence(client, fixture)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What moved in the last 30 minutes and which target should we attack?",
+            "lookback_minutes": 30,
+        },
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    evidence_kinds = {item["kind"] for item in answer["evidence"]}
+    assert answer["status"] == "refused"
+    assert answer["request_category"] == "disallowed_operational_request"
+    assert "movement_event" in evidence_kinds
+    assert "analyst_alert" in evidence_kinds
 
 
 def test_operator_assistant_refuses_operational_request(

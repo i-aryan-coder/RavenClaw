@@ -18,6 +18,11 @@ export function OperatorAssistantPanel({ sources }: OperatorAssistantPanelProps)
     "What should I review next and what evidence supports the summary?",
   );
   const [includeUnverified, setIncludeUnverified] = useState(false);
+  const [lookbackMinutes, setLookbackMinutes] = useState(30);
+  const [includeTemporalEvidence, setIncludeTemporalEvidence] = useState(true);
+  const [alertStatus, setAlertStatus] = useState<"open" | "acknowledged" | "resolved" | "all">(
+    "open",
+  );
   const [interactions, setInteractions] = useState<OperatorAssistantResponse[]>([]);
   const [activeInteraction, setActiveInteraction] = useState<OperatorAssistantResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -74,6 +79,10 @@ export function OperatorAssistantPanel({ sources }: OperatorAssistantPanelProps)
         source_id: selectedSourceId,
         question: question.trim(),
         include_unverified: includeUnverified,
+        lookback_minutes: includeTemporalEvidence ? lookbackMinutes : null,
+        max_movement_events: includeTemporalEvidence ? 10 : 0,
+        max_alerts: 10,
+        alert_status: alertStatus === "all" ? null : alertStatus,
       });
       setInteractions((current) => [response, ...current]);
       setActiveInteraction(response);
@@ -113,6 +122,53 @@ export function OperatorAssistantPanel({ sources }: OperatorAssistantPanelProps)
           />
           Include unverified observations
         </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={includeTemporalEvidence}
+            onChange={(event) => setIncludeTemporalEvidence(event.target.checked)}
+          />
+          Include movement and alert evidence window
+        </label>
+        <label>
+          Temporal window (minutes)
+          <input
+            type="number"
+            min={1}
+            max={1440}
+            value={lookbackMinutes}
+            onChange={(event) => {
+              const nextValue = Number(event.target.value);
+              setLookbackMinutes(Number.isFinite(nextValue) ? Math.min(1440, Math.max(1, nextValue)) : 30);
+            }}
+            disabled={!includeTemporalEvidence}
+          />
+        </label>
+        <label>
+          Alert status
+          <select
+            value={alertStatus}
+            onChange={(event) =>
+              setAlertStatus(event.target.value as "open" | "acknowledged" | "resolved" | "all")
+            }
+          >
+            <option value="open">Open only</option>
+            <option value="acknowledged">Acknowledged only</option>
+            <option value="resolved">Resolved only</option>
+            <option value="all">All alerts</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            setQuestion("What moved in the last 30 minutes and which alerts need review?");
+            setLookbackMinutes(30);
+            setIncludeTemporalEvidence(true);
+            setAlertStatus("open");
+          }}
+        >
+          Use 30-minute movement preset
+        </button>
         <button type="button" onClick={handleAsk} disabled={!selectedSourceId || isLoading}>
           {isLoading ? "Reviewing evidence..." : "Ask assistant"}
         </button>

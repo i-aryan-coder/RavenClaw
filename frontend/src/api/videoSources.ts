@@ -663,10 +663,14 @@ export async function askOperatorAssistant(payload: {
   source_id: string;
   question: string;
   include_unverified?: boolean;
+  lookback_minutes?: number | null;
   max_observations?: number;
   max_historical_records?: number;
   max_reports?: number;
   max_drafts?: number;
+  max_movement_events?: number;
+  max_alerts?: number;
+  alert_status?: "open" | "acknowledged" | "resolved" | null;
 }): Promise<OperatorAssistantResponse> {
   return request<OperatorAssistantResponse>("/api/operator/query", {
     method: "POST",

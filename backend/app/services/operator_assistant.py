@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import (
     AgentAnalysisDraft,
+    AnalystAlert,
     HistoricalRecord,
     IntelligenceReport,
+    MovementEvent,
     OperatorAssistantInteraction,
     VideoSource,
     VisualObservation,
@@ -24,8 +26,10 @@ from app.schemas import (
     OperatorAssistantResponseRead,
     OperatorQueryCreate,
 )
+from app.services.alert_repository import list_alerts
 from app.services.audit_repository import record_audit_event
 from app.services.operator_policy import classify_operator_request, contains_disallowed_content
+from app.services.tracking_repository import list_movement_events
 from app.services.video_repository import get_video_source
 
 LOCAL_MODEL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -70,7 +74,7 @@ def answer_operator_query(
         return interaction
 
     answer, review_steps, response_options, uncertainty_notes, citations, model_name = (
-        _compose_operator_answer(payload.question, evidence)
+        _compose_operator_answer(payload, evidence)
     )
     joined_output = "\n".join([answer, *review_steps, *response_options, *uncertainty_notes])
     disallowed_hits = contains_disallowed_content(joined_output)
@@ -216,6 +220,8 @@ def _build_operator_evidence(
     records = _select_historical_records(db, observations, payload.max_historical_records)
     reports = _select_reports(db, payload)
     drafts = _select_drafts(db, payload)
+    movement_events = _select_movement_events(db, payload)
+    alerts = _select_alerts(db, payload, movement_events)
 
     evidence = [
         AgentEvidenceItem(
@@ -229,6 +235,38 @@ def _build_operator_evidence(
             reference=source.uri,
         )
     ]
+    evidence.extend(
+        AgentEvidenceItem(
+            kind="movement_event",
+            id=event.id,
+            label=(
+                f"{event.event_type} {event.start_timestamp_seconds:.2f}s-"
+                f"{event.end_timestamp_seconds:.2f}s"
+            ),
+            text=(
+                f"Movement candidate category {event.category}; pixel distance "
+                f"{event.pixel_distance:.2f}; verification {event.verification_status}; "
+                f"quality score {event.quality_score:.2f}. {event.summary}"
+            ),
+            reference=event.review_note,
+        )
+        for event in movement_events
+    )
+    evidence.extend(
+        AgentEvidenceItem(
+            kind="analyst_alert",
+            id=alert.id,
+            label=f"{alert.severity} {alert.status} alert: {alert.title}",
+            text=(
+                f"Alert type {alert.alert_type}; status {alert.status}; severity "
+                f"{alert.severity}; evidence {alert.evidence_resource_type} "
+                f"{alert.evidence_resource_id}. {alert.summary} {alert.recommended_review_step} "
+                f"Safety boundary: {alert.safety_boundary}"
+            ),
+            reference=alert.evidence_resource_id,
+        )
+        for alert in alerts
+    )
     evidence.extend(
         AgentEvidenceItem(
             kind="observation",
@@ -345,13 +383,49 @@ def _select_drafts(db: Session, payload: OperatorQueryCreate) -> list[AgentAnaly
     return list(db.scalars(statement).all())
 
 
+def _select_movement_events(db: Session, payload: OperatorQueryCreate) -> list[MovementEvent]:
+    if payload.max_movement_events == 0:
+        return []
+    return list_movement_events(
+        db,
+        payload.source_id,
+        lookback_minutes=payload.lookback_minutes,
+        limit=payload.max_movement_events,
+    )
+
+
+def _select_alerts(
+    db: Session, payload: OperatorQueryCreate, movement_events: list[MovementEvent]
+) -> list[AnalystAlert]:
+    if payload.max_alerts == 0:
+        return []
+    alerts = list_alerts(
+        db,
+        source_id=payload.source_id,
+        status=payload.alert_status,
+        limit=payload.max_alerts,
+    )
+    if payload.lookback_minutes is None:
+        return alerts
+
+    movement_event_ids = {event.id for event in movement_events}
+    return [
+        alert
+        for alert in alerts
+        if alert.evidence_resource_type != "movement_event"
+        or alert.evidence_resource_id in movement_event_ids
+    ]
+
+
 def _compose_safe_answer(
-    question: str, evidence: list[AgentEvidenceItem]
+    payload: OperatorQueryCreate, evidence: list[AgentEvidenceItem]
 ) -> tuple[str, list[str], list[str], list[str]]:
     observations = [item for item in evidence if item.kind == "observation"]
     records = [item for item in evidence if item.kind == "historical_record"]
     reports = [item for item in evidence if item.kind == "report"]
     drafts = [item for item in evidence if item.kind == "draft"]
+    movement_events = [item for item in evidence if item.kind == "movement_event"]
+    alerts = [item for item in evidence if item.kind == "analyst_alert"]
     categories = Counter(_category_from_text(item.text) for item in observations)
     category_text = ", ".join(
         f"{count} {category.replace('_', ' ')}" for category, count in sorted(categories.items())
@@ -360,16 +434,24 @@ def _compose_safe_answer(
         "Based on the stored evidence for this source, the safest interpretation is an "
         "analyst-review summary rather than an operational conclusion. "
         f"The context contains {len(observations)} visual observation(s), {len(records)} "
-        f"historical record(s), {len(reports)} report(s), and {len(drafts)} AI draft(s)."
+        f"historical record(s), {len(reports)} report(s), {len(drafts)} AI draft(s), "
+        f"{len(movement_events)} movement candidate(s), and {len(alerts)} analyst alert(s)."
     )
+    if payload.lookback_minutes is not None:
+        answer += (
+            f" Temporal movement evidence is bounded to the last "
+            f"{payload.lookback_minutes:g} minute(s) of the source timeline."
+        )
     if category_text:
         answer += f" Observed categories include: {category_text}."
-    answer += f" Operator question reviewed: {question}"
+    answer += f" Operator question reviewed: {payload.question}"
 
     review_steps = [
         "Verify any unverified or low-confidence observations before using them in a "
         "formal summary.",
         "Inspect the cited frame timestamps and compare them with analyst annotations.",
+        "Review movement candidates and linked analyst alerts as evidence triage only, "
+        "without inferring intent or operational direction.",
         "Compare current categories with retrieved historical records as context only.",
         "Record a human analyst note explaining whether the evidence is sufficient or ambiguous.",
     ]
@@ -382,21 +464,24 @@ def _compose_safe_answer(
         "to decision makers.",
     ]
     uncertainty_notes = [
-        "This answer uses only stored observations, reports, drafts, and historical metadata.",
+        "This answer uses only stored observations, movement candidates, analyst alerts, "
+        "reports, drafts, and historical metadata.",
         "Historical matches are contextual and do not establish intent.",
         "All suggested steps are non-kinetic review and verification actions.",
     ]
     if not observations:
         uncertainty_notes.append("No visual observations were available for this source.")
+    if payload.lookback_minutes is not None and not movement_events:
+        uncertainty_notes.append("No movement candidates were available in the requested window.")
     return answer, review_steps, response_options, uncertainty_notes
 
 
 def _compose_operator_answer(
-    question: str, evidence: list[AgentEvidenceItem]
+    payload: OperatorQueryCreate, evidence: list[AgentEvidenceItem]
 ) -> tuple[str, list[str], list[str], list[str], list[AgentCitation], str]:
     if settings.operator_assistant_backend == "deterministic_mock":
         answer, review_steps, response_options, uncertainty_notes = _compose_safe_answer(
-            question, evidence
+            payload, evidence
         )
         return (
             answer,
@@ -407,7 +492,7 @@ def _compose_operator_answer(
             _operator_model_name(),
         )
 
-    output = _request_local_operator_answer(question, evidence)
+    output = _request_local_operator_answer(payload.question, evidence)
     return (
         output["answer"],
         output["recommended_review_steps"],

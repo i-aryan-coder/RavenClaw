@@ -219,7 +219,8 @@ class MultiFeedActionResponse(BaseModel):
     items: list[MultiFeedActionItem]
     safety_boundary: str = (
         "Multi-feed controls collect video evidence for human analyst review only; they do not "
-        "direct drones, identify targets, recommend engagement, or provide operational action guidance."
+        "direct drones, identify targets, recommend engagement, or provide operational action "
+        "guidance."
     )
 
 
@@ -457,7 +458,16 @@ AgentDraftReviewStatus = Literal["pending", "approved", "rejected", "needs_revis
 
 
 class AgentEvidenceItem(BaseModel):
-    kind: Literal["source", "observation", "historical_record", "annotation", "report", "draft"]
+    kind: Literal[
+        "source",
+        "observation",
+        "historical_record",
+        "annotation",
+        "report",
+        "draft",
+        "movement_event",
+        "analyst_alert",
+    ]
     id: str
     label: str
     text: str
@@ -531,10 +541,14 @@ class OperatorQueryCreate(BaseModel):
     source_id: str
     question: str = Field(min_length=1, max_length=2000)
     include_unverified: bool = True
+    lookback_minutes: float | None = Field(default=None, gt=0, le=1440)
     max_observations: int = Field(default=25, ge=1, le=200)
     max_historical_records: int = Field(default=10, ge=0, le=50)
     max_reports: int = Field(default=3, ge=0, le=10)
     max_drafts: int = Field(default=3, ge=0, le=10)
+    max_movement_events: int = Field(default=10, ge=0, le=50)
+    max_alerts: int = Field(default=10, ge=0, le=50)
+    alert_status: AlertStatus | None = None
 
 
 class OperatorAssistantResponseRead(BaseModel):

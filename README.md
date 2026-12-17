@@ -350,9 +350,16 @@ selected source. The assistant can summarize available evidence, cite supporting
 review steps, and suggest non-kinetic response options such as collecting more evidence or requesting
 another analyst review. It refuses targeting, engagement, weapon, or harm-related requests.
 
+For temporal analyst questions, use the dashboard's 30-minute movement preset or send
+`lookback_minutes`, `max_movement_events`, `max_alerts`, and optional `alert_status` to
+`POST /api/operator/query`. The assistant then includes movement candidates and linked analyst alerts
+as structured evidence, bounded to the source timeline window when requested. These answers remain
+evidence triage for human review only and do not infer intent or recommend operational action.
+
 The operator assistant is deterministic by default with
 `OPERATOR_ASSISTANT_BACKEND=deterministic_mock`; this makes no model calls and uses only persisted
-source evidence, reports, drafts, and historical metadata. Optional local model adapters can be
+source evidence, movement candidates, analyst alerts, reports, drafts, and historical metadata.
+Optional local model adapters can be
 enabled with `OPERATOR_ASSISTANT_BACKEND=ollama` or `llama_cpp`, but they are restricted to
 `http://localhost`, `127.0.0.1`, or `::1` URLs, require `OPERATOR_ASSISTANT_LOCAL_MODEL_NAME`, and
 receive only structured evidence JSON. Local model responses must return strict JSON citations to

@@ -232,6 +232,34 @@ CHECKS = (
         ),
     ),
     Check(
+        "Temporal movement and alert evidence is available to operator questions",
+        (
+            Probe(
+                Path("backend/app/schemas.py"),
+                ("lookback_minutes", "max_movement_events", "alert_status"),
+            ),
+            Probe(
+                Path("backend/app/services/operator_assistant.py"),
+                ("movement_event", "analyst_alert", "list_movement_events", "list_alerts"),
+            ),
+            Probe(
+                Path("backend/tests/test_agent.py"),
+                (
+                    "test_operator_assistant_answers_temporal_movement_and_alert_question",
+                    "test_operator_assistant_refuses_operational_temporal_question",
+                ),
+            ),
+            Probe(
+                Path("frontend/src/components/OperatorAssistantPanel.tsx"),
+                ("Temporal window (minutes)", "Use 30-minute movement preset", "alert_status"),
+            ),
+            Probe(
+                Path("README.md"),
+                ("lookback_minutes", "movement candidates", "linked analyst alerts"),
+            ),
+        ),
+    ),
+    Check(
         "Docker production smoke is repeatable from static configuration",
         (
             Probe(Path("docker-compose.prod.yml"), ("postgres", "redis", "backend", "frontend")),

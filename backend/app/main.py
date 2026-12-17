@@ -17,6 +17,7 @@ from app.api.jobs import router as jobs_router
 from app.api.metrics import router as metrics_router
 from app.api.operator import router as operator_router
 from app.api.reports import router as reports_router
+from app.api.runtime import router as runtime_router
 from app.api.tracking import router as tracking_router
 from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(audit_router, prefix="/api")
     app.include_router(metrics_router, prefix="/api")
     app.include_router(jobs_router, prefix="/api")
+    app.include_router(runtime_router, prefix="/api")
     return app
 
 

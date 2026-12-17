@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     rtsp_reconnect_delay_seconds: float = 0.5
     rtsp_max_frames_per_run: int = 300
     rtsp_frame_retention_hours: int = 24
+    rtsp_sources_json: str = ""
     yolo_model_path: str | None = None
     yolo_default_confidence_threshold: float = 0.35
     llm_provider: str = "deterministic_mock"

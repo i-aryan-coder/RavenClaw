@@ -57,6 +57,26 @@ class AnalystAlertActionResponse(BaseModel):
     message: str
 
 
+class RtspRuntimeSourcePreview(BaseModel):
+    index: int
+    name: str
+    uri_redacted: str
+    valid: bool
+    issues: list[str]
+
+
+class RtspRuntimePreviewResponse(BaseModel):
+    configured: bool
+    source_count: int
+    valid_count: int
+    items: list[RtspRuntimeSourcePreview]
+    issues: list[str]
+    safety_boundary: str = (
+        "RTSP runtime configuration is private environment data for evidence collection only; "
+        "preview responses redact credentials and do not write sources to the database."
+    )
+
+
 class ProcessingJobRead(BaseModel):
     id: str
     job_type: str

@@ -181,6 +181,30 @@ Before a field-readiness smoke test, confirm these local-only production setting
 5. `FRAME_OUTPUT_ROOT` and the `./data:/data` volume have enough local disk for 24 hours of sampled
    frames and evidence metadata.
 
+### Private RTSP runtime source preview
+
+Keep real RTSP stream URLs and tokens out of source control. Configure approved streams only through
+private runtime environment data with `RTSP_SOURCES_JSON`, using placeholder-free values in your local
+environment file or deployment secret store:
+
+```powershell
+$env:RTSP_SOURCES_JSON='[
+  {"name":"Drone Alpha","uri":"rtsp://camera-a.example.local/live/stream?token=private-token"},
+  {"name":"Drone Bravo","uri":"rtsp://camera-b.example.local/live/stream?token=private-token"},
+  {"name":"Drone Charlie","uri":"rtsp://camera-c.example.local/live/stream?token=private-token"}
+]'
+```
+
+Preview the configured source list without writing database records or exposing credentials:
+
+```powershell
+curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8000/api/runtime/rtsp-sources/preview
+```
+
+The preview endpoint validates the expected 3-5 RTSP sources, redacts URI credentials and query values,
+and returns source names plus sanitized URI structure only. Register sources through the dashboard or API
+after this preview is clean; this MVP batch intentionally does not auto-register or import private URLs.
+
 ### Production database migrations
 
 Development and test startup can still create missing tables automatically for fast local iteration.

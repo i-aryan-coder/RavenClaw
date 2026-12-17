@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getLatestVideoFrame,
   getVideoFrameImageUrl,
+  type MultiFeedActionResponse,
   type VideoFrame,
   type VideoSource,
 } from "../api/videoSources";
@@ -12,6 +13,8 @@ interface LiveFeedGridProps {
   sources: VideoSource[];
   onStart: (sourceId: string) => Promise<void>;
   onStop: (sourceId: string) => Promise<void>;
+  onStartMultiFeed: (sourceIds: string[]) => Promise<MultiFeedActionResponse>;
+  onStopMultiFeed: (sourceIds: string[]) => Promise<MultiFeedActionResponse>;
 }
 
 const MAX_GRID_SOURCES = 5;
@@ -100,12 +103,52 @@ function selectFeedSources(sources: VideoSource[]): VideoSource[] {
   return [...streamSources, ...frameBackedSources, ...remainingSources].slice(0, MAX_GRID_SOURCES);
 }
 
-export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
+export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onStopMultiFeed }: LiveFeedGridProps) {
   const visibleSources = useMemo(() => selectFeedSources(sources), [sources]);
   const [latestFrames, setLatestFrames] = useState<Record<string, LatestFramePreview>>({});
+  const [workflowResult, setWorkflowResult] = useState<MultiFeedActionResponse | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [workflowPending, setWorkflowPending] = useState<"start" | "stop" | null>(null);
   const hasStreamSources = sources.some(
     (source) => source.source_type === "rtsp" || source.source_type === "webrtc",
   );
+  const visibleStreamSources = visibleSources.filter(
+    (source) => source.source_type === "rtsp" || source.source_type === "webrtc",
+  );
+  const startableVisibleSourceIds = visibleStreamSources
+    .filter((source) => source.status !== "running")
+    .map((source) => source.id);
+  const stoppableVisibleSourceIds = visibleStreamSources
+    .filter((source) => source.status === "running")
+    .map((source) => source.id);
+  const healthCounts = visibleStreamSources.reduce(
+    (counts, source) => ({ ...counts, [source.health_status]: counts[source.health_status] + 1 }),
+    { healthy: 0, stale: 0, offline: 0, error: 0, pending: 0 } as Record<
+      VideoSource["health_status"],
+      number
+    >,
+  );
+
+  async function runWorkflowAction(action: "start" | "stop") {
+    const sourceIds = action === "start" ? startableVisibleSourceIds : stoppableVisibleSourceIds;
+    if (sourceIds.length === 0) {
+      return;
+    }
+
+    setWorkflowPending(action);
+    setWorkflowError(null);
+    try {
+      const result =
+        action === "start" ? await onStartMultiFeed(sourceIds) : await onStopMultiFeed(sourceIds);
+      setWorkflowResult(result);
+    } catch (unknownError) {
+      setWorkflowError(
+        unknownError instanceof Error ? unknownError.message : "Multi-feed workflow failed.",
+      );
+    } finally {
+      setWorkflowPending(null);
+    }
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -157,6 +200,57 @@ export function LiveFeedGrid({ sources, onStart, onStop }: LiveFeedGridProps) {
             {sources.length} registered source{sources.length === 1 ? "" : "s"}
           </span>
         </div>
+      </div>
+
+      <div className="multi-feed-workflow" aria-label="Multi-feed workflow controls">
+        <div>
+          <p className="eyebrow">Real multi-feed workflow</p>
+          <h4>Visible stream controls</h4>
+          <p>
+            Start or stop up to five visible RTSP/WebRTC feeds together, then refresh health from
+            stored frame evidence. This remains a review workflow, not drone tasking or response guidance.
+          </p>
+        </div>
+        <div className="multi-feed-workflow__health" aria-label="Visible stream health summary">
+          <span className="status-pill status-pill--healthy">Healthy {healthCounts.healthy}</span>
+          <span className="status-pill status-pill--pending">Pending {healthCounts.pending}</span>
+          <span className="status-pill status-pill--stale">Stale {healthCounts.stale}</span>
+          <span className="status-pill status-pill--offline">Offline {healthCounts.offline}</span>
+          <span className="status-pill status-pill--error">Error {healthCounts.error}</span>
+        </div>
+        <div className="action-row multi-feed-workflow__actions">
+          <button
+            type="button"
+            onClick={() => void runWorkflowAction("start")}
+            disabled={workflowPending !== null || startableVisibleSourceIds.length === 0}
+          >
+            {workflowPending === "start" ? "Starting visible feeds..." : "Start visible feeds"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void runWorkflowAction("stop")}
+            disabled={workflowPending !== null || stoppableVisibleSourceIds.length === 0}
+          >
+            {workflowPending === "stop" ? "Stopping running feeds..." : "Stop running feeds"}
+          </button>
+        </div>
+        {workflowResult ? (
+          <div className="multi-feed-workflow__result" role="status">
+            <strong>
+              {workflowResult.action === "start" ? "Started" : "Stopped"} {workflowResult.affected_count} of{" "}
+              {workflowResult.requested_count} visible feed{workflowResult.requested_count === 1 ? "" : "s"}.
+            </strong>
+            <ul>
+              {workflowResult.items.map((item) => (
+                <li key={item.source.id}>
+                  {item.source.name}: {item.message}
+                </li>
+              ))}
+            </ul>
+            <p className="muted">{workflowResult.safety_boundary}</p>
+          </div>
+        ) : null}
+        {workflowError ? <p className="error-banner">{workflowError}</p> : null}
       </div>
 
       {visibleSources.length === 0 ? (

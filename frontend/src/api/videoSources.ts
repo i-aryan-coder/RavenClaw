@@ -75,6 +75,33 @@ export interface RtspRuntimeImportResponse {
   safety_boundary: string;
 }
 
+export interface MultiFeedActionItem {
+  source: VideoSource;
+  message: string;
+  job: ProcessingJob | null;
+}
+
+export interface MultiFeedActionResponse {
+  success: boolean;
+  action: "start" | "stop";
+  requested_count: number;
+  affected_count: number;
+  items: MultiFeedActionItem[];
+  safety_boundary: string;
+}
+
+export interface MultiFeedHealthResponse {
+  source_count: number;
+  running_count: number;
+  healthy_count: number;
+  stale_count: number;
+  pending_count: number;
+  error_count: number;
+  offline_count: number;
+  items: VideoSource[];
+  safety_boundary: string;
+}
+
 export type DetectionRunStatus = "queued" | "running" | "completed" | "error";
 export type DetectorName = "baseline_cv" | "yolo";
 
@@ -404,6 +431,24 @@ export async function stopVideoSource(sourceId: string): Promise<VideoSource> {
     { method: "POST" },
   );
   return response.source;
+}
+
+export async function getMultiFeedHealth(): Promise<MultiFeedHealthResponse> {
+  return request<MultiFeedHealthResponse>("/api/video-sources/multi-feed/health");
+}
+
+export async function startMultiFeedSources(sourceIds: string[]): Promise<MultiFeedActionResponse> {
+  return request<MultiFeedActionResponse>("/api/video-sources/multi-feed/start", {
+    method: "POST",
+    body: JSON.stringify({ source_ids: sourceIds }),
+  });
+}
+
+export async function stopMultiFeedSources(sourceIds: string[]): Promise<MultiFeedActionResponse> {
+  return request<MultiFeedActionResponse>("/api/video-sources/multi-feed/stop", {
+    method: "POST",
+    body: JSON.stringify({ source_ids: sourceIds }),
+  });
 }
 
 export async function getLatestVideoFrame(sourceId: string): Promise<VideoFrame> {

@@ -135,6 +135,32 @@ CHECKS = (
         ),
     ),
     Check(
+        "Multi-feed start/stop workflow is wired through backend and dashboard",
+        (
+            Probe(
+                Path("backend/app/api/video_sources.py"),
+                ("/multi-feed/start", "/multi-feed/stop", "/multi-feed/health", "MultiFeedActionResponse"),
+            ),
+            Probe(
+                Path("backend/tests/test_video_sources.py"),
+                (
+                    "test_multi_feed_start_queues_rtsp_sources",
+                    "test_multi_feed_stop_marks_running_rtsp_sources_stopped",
+                    "test_multi_feed_health_summarizes_stream_sources",
+                ),
+            ),
+            Probe(
+                Path("frontend/src/components/LiveFeedGrid.tsx"),
+                ("Start visible feeds", "Stop running feeds", "Multi-feed workflow"),
+            ),
+            Probe(
+                Path("frontend/e2e/dashboard-smoke.spec.ts"),
+                ("multi-feed/start", "Started 3 of 3 visible feeds", "Stopped 5 of 5 visible feeds"),
+            ),
+            Probe(Path("README.md"), ("Start visible feeds", "multi-feed/health", "per-source results")),
+        ),
+    ),
+    Check(
         "Movement review UI displays backend quality metadata",
         (
             Probe(

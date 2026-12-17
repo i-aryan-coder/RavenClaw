@@ -6,10 +6,13 @@ import {
   createVideoSource,
   getObservationSummary,
   listVideoSources,
+  startMultiFeedSources,
   startVideoSource,
   startDetectionRun,
+  stopMultiFeedSources,
   stopVideoSource,
   type DetectorName,
+  type MultiFeedActionResponse,
   type ObservationSummary,
   type VideoSource,
   type VideoSourceCreate,
@@ -63,6 +66,18 @@ export function Dashboard() {
   async function handleStopSource(sourceId: string) {
     await stopVideoSource(sourceId);
     await refreshSources();
+  }
+
+  async function handleStartMultiFeed(sourceIds: string[]): Promise<MultiFeedActionResponse> {
+    const response = await startMultiFeedSources(sourceIds);
+    await refreshSources();
+    return response;
+  }
+
+  async function handleStopMultiFeed(sourceIds: string[]): Promise<MultiFeedActionResponse> {
+    const response = await stopMultiFeedSources(sourceIds);
+    await refreshSources();
+    return response;
   }
 
   async function handleDetectSource(sourceId: string, selectedDetectorName: DetectorName) {
@@ -150,7 +165,13 @@ export function Dashboard() {
       </section>
 
       <section className="panel full-width-panel">
-        <LiveFeedGrid sources={sources} onStart={handleStartSource} onStop={handleStopSource} />
+        <LiveFeedGrid
+          sources={sources}
+          onStart={handleStartSource}
+          onStop={handleStopSource}
+          onStartMultiFeed={handleStartMultiFeed}
+          onStopMultiFeed={handleStopMultiFeed}
+        />
       </section>
 
       <section className="panel full-width-panel">

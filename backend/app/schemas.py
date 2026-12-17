@@ -175,6 +175,43 @@ class SourceActionResponse(BaseModel):
     job: ProcessingJobRead | None = None
 
 
+class MultiFeedActionRequest(BaseModel):
+    source_ids: list[str] | None = Field(default=None, min_length=1, max_length=5)
+
+
+class MultiFeedActionItem(BaseModel):
+    source: VideoSourceRead
+    message: str
+    job: ProcessingJobRead | None = None
+
+
+class MultiFeedActionResponse(BaseModel):
+    success: bool
+    action: Literal["start", "stop"]
+    requested_count: int
+    affected_count: int
+    items: list[MultiFeedActionItem]
+    safety_boundary: str = (
+        "Multi-feed controls collect video evidence for human analyst review only; they do not "
+        "direct drones, identify targets, recommend engagement, or provide operational action guidance."
+    )
+
+
+class MultiFeedHealthResponse(BaseModel):
+    source_count: int
+    running_count: int
+    healthy_count: int
+    stale_count: int
+    pending_count: int
+    error_count: int
+    offline_count: int
+    items: list[VideoSourceRead]
+    safety_boundary: str = (
+        "Feed health summarizes source connectivity and stored frame recency for evidence review; "
+        "it is not an operational readiness or targeting recommendation."
+    )
+
+
 class DetectionRunCreate(BaseModel):
     detector_name: Literal["baseline_cv", "yolo"] = "baseline_cv"
     frame_limit: int | None = Field(default=None, ge=1, le=1000)

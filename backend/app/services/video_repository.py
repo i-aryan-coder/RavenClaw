@@ -33,6 +33,24 @@ def list_video_sources(db: Session) -> list[VideoSource]:
     return list(db.scalars(select(VideoSource).order_by(VideoSource.created_at.desc())).all())
 
 
+def list_stream_video_sources(db: Session, limit: int = 5) -> list[VideoSource]:
+    statement: Select[tuple[VideoSource]] = (
+        select(VideoSource)
+        .where(VideoSource.source_type.in_(["rtsp", "webrtc"]))
+        .order_by(VideoSource.created_at.asc())
+        .limit(limit)
+    )
+    return list(db.scalars(statement).all())
+
+
+def list_video_sources_by_ids(db: Session, source_ids: list[str]) -> list[VideoSource]:
+    if not source_ids:
+        return []
+    sources = list(db.scalars(select(VideoSource).where(VideoSource.id.in_(source_ids))).all())
+    by_id = {source.id: source for source in sources}
+    return [by_id[source_id] for source_id in source_ids if source_id in by_id]
+
+
 def source_to_schema(
     source: VideoSource, latest_frame: VideoFrame | None = None
 ) -> VideoSourceRead:

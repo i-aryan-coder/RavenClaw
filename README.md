@@ -214,6 +214,20 @@ The import is all-or-nothing: invalid preview results are rejected without parti
 with the same name are updated, new names are created, and running sources must be stopped before their
 connection settings can be changed. Import responses redact credentials and do not start streams automatically.
 
+After import, use the dashboard **Start visible feeds** and **Stop running feeds** controls to run up to
+five visible RTSP/WebRTC sources as one analyst-controlled evidence workflow. The backend exposes the
+same bounded workflow for production smoke checks:
+
+```powershell
+curl.exe -X POST -H "Content-Type: application/json" -d '{"source_ids":["source-id-1","source-id-2","source-id-3"]}' http://localhost:8000/api/video-sources/multi-feed/start
+curl.exe http://localhost:8000/api/video-sources/multi-feed/health
+curl.exe -X POST -H "Content-Type: application/json" -d '{"source_ids":["source-id-1","source-id-2","source-id-3"]}' http://localhost:8000/api/video-sources/multi-feed/stop
+```
+
+The multi-feed workflow starts/stops capture only for source records selected by the analyst, reports
+per-source results, and summarizes frame-recency health for evidence review. It does not direct drones,
+identify targets, recommend engagement, or provide operational action guidance.
+
 ### Production database migrations
 
 Development and test startup can still create missing tables automatically for fast local iteration.
@@ -250,12 +264,13 @@ Set-Location .\frontend
 npm run test:e2e
 ```
 
-Then register 3-5 approved RTSP sources, start each source, verify the dashboard source health moves
-from pending to healthy or stale, and confirm the latest-frame grid, movement review quality metadata,
-evidence-bounded analyst alerts, audit trail, jobs panel, and readiness metrics all update from stored
-evidence. Keep RTSP credentials in private runtime configuration only; do not commit tokenized stream
-URLs. Real RTSP validation and real local-model validation remain explicit field-readiness blockers
-until configured and validated in the target deployment environment.
+Then import 3-5 approved RTSP sources from private runtime configuration, use **Start visible feeds**
+to start the visible stream set, verify the dashboard source health moves from pending to healthy or
+stale, use **Stop running feeds** to stop the running set, and confirm the latest-frame grid, movement
+review quality metadata, evidence-bounded analyst alerts, audit trail, jobs panel, and readiness metrics
+all update from stored evidence. Keep RTSP credentials in private runtime configuration only; do not
+commit tokenized stream URLs. Real RTSP validation and real local-model validation remain explicit
+field-readiness blockers until configured and validated in the target deployment environment.
 
 ## Safe Sample Videos
 

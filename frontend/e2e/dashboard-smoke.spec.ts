@@ -187,6 +187,72 @@ async function mockBackend(page: Page) {
     });
   });
 
+  await page.route("**/api/video-sources/multi-feed/start", async (route) => {
+    const payload = route.request().postDataJSON() as { source_ids: string[] };
+    const items = payload.source_ids
+      .map((sourceId) => registeredSources.find((source) => source.id === sourceId))
+      .filter((source): source is Record<string, unknown> => source !== undefined)
+      .map((source) => {
+        source.status = "running";
+        source.health_status = "healthy";
+        source.last_error = null;
+        return {
+          source,
+          message: "Frame extraction started.",
+          job: {
+            id: `job-${String(source.id)}`,
+            job_type: "frame_extraction",
+            status: "queued",
+            source_id: source.id,
+            resource_type: "video_source",
+            resource_id: source.id,
+            progress_current: 0,
+            progress_total: 0,
+            message: "Frame extraction queued by multi-feed workflow.",
+            error: null,
+            metadata: { workflow: "multi_feed_start" },
+            created_at: now,
+            started_at: null,
+            completed_at: null,
+          },
+        };
+      });
+    await route.fulfill({
+      json: {
+        success: items.length > 0,
+        action: "start",
+        requested_count: payload.source_ids.length,
+        affected_count: items.length,
+        items,
+        safety_boundary:
+          "Multi-feed controls collect video evidence for human analyst review only; they do not direct drones, identify targets, recommend engagement, or provide operational action guidance.",
+      },
+    });
+  });
+
+  await page.route("**/api/video-sources/multi-feed/stop", async (route) => {
+    const payload = route.request().postDataJSON() as { source_ids: string[] };
+    const items = payload.source_ids
+      .map((sourceId) => registeredSources.find((source) => source.id === sourceId))
+      .filter((source): source is Record<string, unknown> => source !== undefined)
+      .map((source) => {
+        source.status = "stopped";
+        source.health_status = "offline";
+        return { source, message: "Stop requested.", job: null };
+      });
+    await route.fulfill({
+      json: {
+        success: items.length > 0,
+        action: "stop",
+        requested_count: payload.source_ids.length,
+        affected_count: items.length,
+        items,
+        safety_boundary:
+          "Multi-feed controls collect video evidence for human analyst review only; they do not direct drones, identify targets, recommend engagement, or provide operational action guidance.",
+      },
+    });
+  });
+
   await page.route("**/api/video-sources/*/detections/summary", async (route) => {
     await route.fulfill({
       json: {
@@ -400,6 +466,16 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(page.getByText("Imported 3 RTSP runtime sources without starting streams.")).toBeVisible();
   await expect(page.getByText("Imported 3 sources: 1 created, 2 updated.")).toBeVisible();
   await expect(feedGrid.getByRole("heading", { name: "Drone Foxtrot" })).toBeVisible();
+
+  const multiFeedWorkflow = page.getByLabel("Multi-feed workflow controls");
+  await expect(multiFeedWorkflow.getByText("Real multi-feed workflow")).toBeVisible();
+  await expect(multiFeedWorkflow.getByText("Healthy 1")).toBeVisible();
+  await multiFeedWorkflow.getByRole("button", { name: "Start visible feeds" }).click();
+  await expect(multiFeedWorkflow.getByText("Started 3 of 3 visible feeds.")).toBeVisible();
+  await expect(multiFeedWorkflow.getByText("Drone Charlie: Frame extraction started.")).toBeVisible();
+  await multiFeedWorkflow.getByRole("button", { name: "Stop running feeds" }).click();
+  await expect(multiFeedWorkflow.getByText("Stopped 5 of 5 visible feeds.")).toBeVisible();
+  await expect(multiFeedWorkflow.getByText("Drone Alpha: Stop requested.")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Phase 4B movement event history" })).toBeVisible();
   await expect(page.getByText("Quality score")).toBeVisible();

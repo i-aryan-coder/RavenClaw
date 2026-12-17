@@ -145,6 +145,161 @@ def test_create_source_accepts_five_rtsp_sources(client: TestClient) -> None:
     assert {item["id"] for item in list_response.json()["items"]} == set(created_ids)
 
 
+def test_multi_feed_start_queues_rtsp_sources(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(frame_extractor, "rtsp_capture_factory", lambda _: FakeRtspCapture())
+    source_ids = []
+    for index in range(3):
+        response = client.post(
+            "/api/video-sources",
+            json={
+                "name": f"Workflow Drone {index}",
+                "source_type": "rtsp",
+                "uri": f"rtsp://example.test/workflow-{index}",
+            },
+        )
+        source_ids.append(response.json()["id"])
+
+    response = client.post("/api/video-sources/multi-feed/start", json={"source_ids": source_ids})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["action"] == "start"
+    assert payload["requested_count"] == 3
+    assert payload["affected_count"] == 3
+    assert "human analyst review" in payload["safety_boundary"]
+    assert [item["source"]["id"] for item in payload["items"]] == source_ids
+    assert all(item["job"]["job_type"] == "frame_extraction" for item in payload["items"])
+
+    list_response = client.get("/api/video-sources")
+    completed_sources = [
+        item for item in list_response.json()["items"] if item["id"] in set(source_ids)
+    ]
+    assert {item["status"] for item in completed_sources} == {"completed"}
+    assert all(item["extracted_frame_count"] == 2 for item in completed_sources)
+
+
+def test_multi_feed_start_reports_already_running_sources(client: TestClient) -> None:
+    create_response = client.post(
+        "/api/video-sources",
+        json={"name": "Running", "source_type": "rtsp", "uri": "rtsp://example.test/running"},
+    )
+    source_id = create_response.json()["id"]
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        source = db.get(VideoSource, source_id)
+        assert source is not None
+        source.status = "running"
+        db.commit()
+
+    response = client.post("/api/video-sources/multi-feed/start", json={"source_ids": [source_id]})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["success"] is False
+    assert payload["affected_count"] == 0
+    assert payload["items"][0]["message"] == "Source is already running."
+    assert payload["items"][0]["job"] is None
+
+
+def test_multi_feed_stop_marks_running_rtsp_sources_stopped(client: TestClient) -> None:
+    source_ids = []
+    for index in range(2):
+        response = client.post(
+            "/api/video-sources",
+            json={
+                "name": f"Stop Drone {index}",
+                "source_type": "rtsp",
+                "uri": f"rtsp://example.test/stop-{index}",
+            },
+        )
+        source_ids.append(response.json()["id"])
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        for source_id in source_ids:
+            source = db.get(VideoSource, source_id)
+            assert source is not None
+            source.status = "running"
+        db.commit()
+
+    response = client.post("/api/video-sources/multi-feed/stop", json={"source_ids": source_ids})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["action"] == "stop"
+    assert payload["affected_count"] == 2
+    assert [item["source"]["status"] for item in payload["items"]] == ["stopped", "stopped"]
+    assert all(item["message"] == "Stop requested." for item in payload["items"])
+
+
+def test_multi_feed_health_summarizes_stream_sources(client: TestClient) -> None:
+    healthy_response = client.post(
+        "/api/video-sources",
+        json={"name": "Healthy", "source_type": "rtsp", "uri": "rtsp://example.test/healthy"},
+    )
+    pending_response = client.post(
+        "/api/video-sources",
+        json={"name": "Pending", "source_type": "rtsp", "uri": "rtsp://example.test/pending"},
+    )
+    healthy_id = healthy_response.json()["id"]
+    pending_id = pending_response.json()["id"]
+    session_factory = client.app.state.testing_session
+    with session_factory() as db:
+        healthy_source = db.get(VideoSource, healthy_id)
+        pending_source = db.get(VideoSource, pending_id)
+        assert healthy_source is not None
+        assert pending_source is not None
+        healthy_source.status = "running"
+        pending_source.status = "running"
+        db.add(
+            VideoFrame(
+                source_id=healthy_id,
+                frame_index=0,
+                timestamp_seconds=0,
+                storage_uri=None,
+                width=1,
+                height=1,
+                created_at=utc_now(),
+            )
+        )
+        db.commit()
+
+    response = client.get("/api/video-sources/multi-feed/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_count"] == 2
+    assert payload["running_count"] == 2
+    assert payload["healthy_count"] == 1
+    assert payload["pending_count"] == 1
+    assert "evidence review" in payload["safety_boundary"]
+
+
+def test_multi_feed_rejects_duplicate_or_unsupported_sources(
+    client: TestClient, tmp_path: Path
+) -> None:
+    video_path = tmp_path / "sample.mp4"
+    create_tiny_video(video_path)
+    file_response = client.post(
+        "/api/video-sources",
+        json={"name": "File", "source_type": "file", "uri": str(video_path)},
+    )
+    file_id = file_response.json()["id"]
+
+    duplicate_response = client.post(
+        "/api/video-sources/multi-feed/start", json={"source_ids": [file_id, file_id]}
+    )
+    unsupported_response = client.post(
+        "/api/video-sources/multi-feed/start", json={"source_ids": [file_id]}
+    )
+
+    assert duplicate_response.status_code == 400
+    assert "unique" in duplicate_response.json()["detail"]
+    assert unsupported_response.status_code == 400
+    assert "RTSP/WebRTC" in unsupported_response.json()["detail"]
+
+
 def test_video_source_read_includes_pending_health_contract(client: TestClient) -> None:
     response = client.post(
         "/api/video-sources",

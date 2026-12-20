@@ -235,7 +235,7 @@ def _build_operator_evidence(
                 f"Source type {source.source_type}; status {source.status}; "
                 f"{source.extracted_frame_count} extracted frame(s)."
             ),
-            reference=source.uri,
+            reference=f"source:{source.id}",
         )
     ]
     evidence.extend(
@@ -251,7 +251,7 @@ def _build_operator_evidence(
                 f"{event.pixel_distance:.2f}; verification {event.verification_status}; "
                 f"quality score {event.quality_score:.2f}. {event.summary}"
             ),
-            reference=event.review_note,
+            reference=f"movement_event:{event.id}",
         )
         for event in movement_events
     )
@@ -266,7 +266,7 @@ def _build_operator_evidence(
                 f"{alert.evidence_resource_id}. {alert.summary} {alert.recommended_review_step} "
                 f"Safety boundary: {alert.safety_boundary}"
             ),
-            reference=alert.evidence_resource_id,
+            reference=f"analyst_alert:{alert.id}",
         )
         for alert in alerts
     )
@@ -279,7 +279,7 @@ def _build_operator_evidence(
                 f"Category {observation.category}; confidence {observation.confidence:.2f}; "
                 f"verification {observation.verification_status}; frame {observation.frame_index}."
             ),
-            reference=observation.evidence_uri,
+            reference=f"observation:{observation.id}",
         )
         for observation in observations
     )
@@ -292,7 +292,7 @@ def _build_operator_evidence(
                 f"Category {record.category}; confidence {record.confidence:.2f}; "
                 f"verification {record.verification_status}. {record.description}"
             ),
-            reference=record.source_reference,
+            reference=f"historical_record:{record.id}",
         )
         for record in records
     )

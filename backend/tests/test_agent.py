@@ -23,7 +23,7 @@ from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
-from app.models import VideoFrame, VisualObservation
+from app.models import HistoricalRecord, VideoFrame, VideoSource, VisualObservation
 from app.schemas import MovementEventCreate
 from app.services import baseline_detector, frame_extractor, yolo_detector
 from app.services.agent_context_builder import build_agent_evidence_packet
@@ -191,6 +191,33 @@ def add_temporal_agent_evidence(
         db.close()
 
 
+def seed_private_operator_references(
+    client: TestClient, fixture: dict[str, object]
+) -> dict[str, str]:
+    private_values = {
+        "source_uri": "rtsp://operator:super-secret@camera.local/private-feed",
+        "observation_evidence_uri": "C:\\private\\maven\\frames\\operator-frame.jpg",
+        "historical_source_reference": "\\\\secure-share\\maven\\historical\\record.json",
+    }
+    override = client.app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+    try:
+        source = db.get(VideoSource, fixture["source_id"])
+        observation = db.get(VisualObservation, fixture["observation_id"])
+        record = db.get(HistoricalRecord, fixture["record_id"])
+        assert source is not None
+        assert observation is not None
+        assert record is not None
+        source.uri = private_values["source_uri"]
+        observation.evidence_uri = private_values["observation_evidence_uri"]
+        record.source_reference = private_values["historical_source_reference"]
+        db.commit()
+    finally:
+        db.close()
+    return private_values
+
+
 def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -> None:
     fixture = create_agent_fixture(client, tmp_path)
 
@@ -343,6 +370,70 @@ def test_operator_assistant_answers_temporal_movement_and_alert_question(
     assert "30 minute" in answer["answer"]
     assert "movement candidate" in answer["answer"]
     assert "analyst alert" in answer["answer"]
+
+
+def test_operator_assistant_redacts_private_references_from_temporal_evidence(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    temporal = add_temporal_agent_evidence(client, fixture)
+    private_values = seed_private_operator_references(client, fixture)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What moved in the last 30 minutes and which alerts need review?",
+            "lookback_minutes": 30,
+            "max_movement_events": 5,
+            "max_alerts": 5,
+            "alert_status": "open",
+        },
+        headers={"X-Analyst-Name": "Privacy Reviewer"},
+    )
+
+    assert response.status_code == 201
+    answer = response.json()
+    response_text = json.dumps(answer)
+    for raw_value in private_values.values():
+        assert raw_value not in response_text
+
+    evidence_by_kind = {item["kind"]: item for item in answer["evidence"]}
+    evidence_by_id = {item["id"]: item for item in answer["evidence"]}
+    evidence_ids = {item["id"] for item in answer["evidence"]}
+    cited_ids = {
+        item_id for citation in answer["citations"] for item_id in citation["evidence_ids"]
+    }
+    assert evidence_by_kind["source"]["reference"] == f"source:{fixture['source_id']}"
+    assert evidence_by_id[fixture["observation_id"]]["reference"] == (
+        f"observation:{fixture['observation_id']}"
+    )
+    assert (
+        evidence_by_kind["historical_record"]["reference"]
+        == f"historical_record:{fixture['record_id']}"
+    )
+    assert evidence_by_kind["movement_event"]["id"] == temporal["movement_event_id"]
+    assert evidence_by_kind["analyst_alert"]["id"] == temporal["alert_id"]
+    assert temporal["movement_event_id"] in evidence_ids
+    assert temporal["alert_id"] in evidence_ids
+    assert cited_ids <= evidence_ids
+
+    export_response = client.get(
+        f"/api/operator/queries/{answer['id']}/evidence-package",
+        headers={"X-Analyst-Name": "Privacy Reviewer"},
+    )
+
+    assert export_response.status_code == 200
+    export = export_response.json()
+    assert export["safety_boundary"]
+    export_text = json.dumps(export)
+    for raw_value in private_values.values():
+        assert raw_value not in export_text
+    assert temporal["movement_event_id"] in export_text
+    assert temporal["alert_id"] in export_text
+    assert f"source:{fixture['source_id']}" in export_text
+    assert f"observation:{fixture['observation_id']}" in export_text
+    assert f"historical_record:{fixture['record_id']}" in export_text
 
 
 def test_operator_assistant_refuses_operational_temporal_question(
@@ -717,6 +808,89 @@ def test_operator_assistant_local_backend_persists_cited_answer_and_audit(
     audit_response = client.get(f"/api/audit/events?source_id={fixture['source_id']}")
     actions = {event["action"] for event in audit_response.json()["items"]}
     assert "operator_query_answered" in actions
+
+
+def test_operator_assistant_local_backend_prompt_redacts_private_references(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    add_temporal_agent_evidence(client, fixture)
+    private_values = seed_private_operator_references(client, fixture)
+    monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
+    monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://localhost:11434")
+
+    def fake_urlopen(request: Request, timeout: float) -> object:
+        body = json.loads(request.data.decode("utf-8"))
+        prompt = json.loads(body["prompt"])
+        prompt_strings: list[str] = []
+
+        def collect_strings(value: object) -> None:
+            if isinstance(value, str):
+                prompt_strings.append(value)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    collect_strings(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect_strings(item)
+
+        collect_strings(prompt)
+        for raw_value in private_values.values():
+            assert all(raw_value not in item for item in prompt_strings)
+        evidence_by_kind = {item["kind"]: item for item in prompt["evidence"]}
+        assert evidence_by_kind["source"]["reference"] == f"source:{fixture['source_id']}"
+        assert (
+            evidence_by_kind["historical_record"]["reference"]
+            == f"historical_record:{fixture['record_id']}"
+        )
+        evidence_id = prompt["evidence"][0]["id"]
+
+        class FakeResponse:
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(
+                    {
+                        "response": json.dumps(
+                            {
+                                "answer": f"Review the cited structured evidence [{evidence_id}].",
+                                "recommended_review_steps": ["Verify cited evidence."],
+                                "response_options": ["Continue non-operational review."],
+                                "uncertainty_notes": ["Human verification remains required."],
+                                "citations": [
+                                    {
+                                        "claim": "Answer cites supplied structured evidence.",
+                                        "evidence_ids": [evidence_id],
+                                    }
+                                ],
+                            }
+                        )
+                    }
+                ).encode("utf-8")
+
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.operator_assistant.urlopen", fake_urlopen)
+
+    response = client.post(
+        "/api/operator/query",
+        json={
+            "source_id": fixture["source_id"],
+            "question": "What moved in the last 30 minutes and which alerts need review?",
+            "lookback_minutes": 30,
+            "max_movement_events": 5,
+            "max_alerts": 5,
+            "alert_status": "open",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["model_name"] == "ollama:local-model"
 
 
 def test_operator_assistant_audit_and_evidence_export(

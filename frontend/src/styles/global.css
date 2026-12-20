@@ -692,6 +692,83 @@ td em {
   font-size: 0.82rem;
 }
 
+.detector-evaluation-panel,
+.detector-evaluation-grid,
+.detector-evaluation-card,
+.detector-evaluation-card section,
+.detector-evaluation-steps {
+  display: grid;
+  gap: 14px;
+}
+
+.detector-evaluation-grid {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.detector-evaluation-card {
+  border: 1px solid rgba(103, 232, 249, 0.18);
+  border-radius: 18px;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.detector-evaluation-card header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detector-evaluation-card h3,
+.detector-evaluation-card h4 {
+  margin: 0;
+  color: #f8fafc;
+}
+
+.detector-evaluation-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.detector-evaluation-metrics div {
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 14px;
+  padding: 12px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.detector-evaluation-metrics dt {
+  color: #bfdbfe;
+  font-size: 0.8rem;
+}
+
+.detector-evaluation-metrics dd {
+  margin: 6px 0 0;
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.detector-evaluation-warning {
+  border-left: 3px solid #facc15;
+  padding-left: 12px;
+  color: #fde68a;
+}
+
+.detector-evaluation-steps {
+  margin: 0;
+  padding-left: 18px;
+  color: #bfdbfe;
+}
+
+.detector-evaluation-boundary {
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  padding-top: 12px;
+  color: #93c5fd;
+  font-size: 0.9rem;
+}
+
 .review-panel,
 .historical-form,
 .observation-list,

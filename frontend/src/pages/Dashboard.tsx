@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { fetchHealth, type HealthResponse } from "../api/health";
 import {
   createVideoSource,
+  getDetectionEvaluationReport,
   getObservationSummary,
   listVideoSources,
   startMultiFeedSources,
@@ -11,6 +12,7 @@ import {
   startDetectionRun,
   stopMultiFeedSources,
   stopVideoSource,
+  type DetectionEvaluationReport,
   type DetectorName,
   type MultiFeedActionResponse,
   type ObservationSummary,
@@ -22,6 +24,7 @@ import { AnalystAlertsPanel } from "../components/AnalystAlertsPanel";
 import { AnalystReviewPanel } from "../components/AnalystReviewPanel";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { DetectionSummaryPanel } from "../components/DetectionSummaryPanel";
+import { DetectorEvaluationPanel } from "../components/DetectorEvaluationPanel";
 import { LiveFeedGrid } from "../components/LiveFeedGrid";
 import { MovementEventsPanel } from "../components/MovementEventsPanel";
 import { OperatorAssistantPanel } from "../components/OperatorAssistantPanel";
@@ -33,17 +36,31 @@ import { StatusCard } from "../components/StatusCard";
 import { SystemMetricsPanel } from "../components/SystemMetricsPanel";
 import { VideoSourceTable } from "../components/VideoSourceTable";
 
+interface EvaluationReportState {
+  reports: Record<string, DetectionEvaluationReport>;
+  errors: Record<string, string>;
+}
+
+type EvaluationReportResult =
+  | { sourceId: string; report: DetectionEvaluationReport }
+  | { sourceId: string; error: string };
+
+const unavailableEvaluationMessage =
+  "Detector evaluation report is unavailable for this source. Review local processing logs before relying on this report.";
+
 export function Dashboard() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [sources, setSources] = useState<VideoSource[]>([]);
   const [summaries, setSummaries] = useState<Record<string, ObservationSummary>>({});
+  const [evaluationReports, setEvaluationReports] = useState<Record<string, DetectionEvaluationReport>>({});
+  const [evaluationErrors, setEvaluationErrors] = useState<Record<string, string>>({});
   const [detectorName, setDetectorName] = useState<DetectorName>("baseline_cv");
   const [error, setError] = useState<string | null>(null);
 
   async function refreshSources() {
     const nextSources = await listVideoSources();
     setSources(nextSources);
-    await refreshSummaries(nextSources);
+    await Promise.all([refreshSummaries(nextSources), refreshEvaluationReports(nextSources)]);
   }
 
   async function refreshSummaries(nextSources: VideoSource[]) {
@@ -51,6 +68,35 @@ export function Dashboard() {
       nextSources.map(async (source) => [source.id, await getObservationSummary(source.id)] as const),
     );
     setSummaries(Object.fromEntries(entries));
+  }
+
+  async function loadEvaluationReports(nextSources: VideoSource[]): Promise<EvaluationReportState> {
+    const results: EvaluationReportResult[] = await Promise.all(
+      nextSources.map(async (source) => {
+        try {
+          return { sourceId: source.id, report: await getDetectionEvaluationReport(source.id) };
+        } catch {
+          return { sourceId: source.id, error: unavailableEvaluationMessage };
+        }
+      }),
+    );
+
+    const reports: Record<string, DetectionEvaluationReport> = {};
+    const errors: Record<string, string> = {};
+    for (const result of results) {
+      if ("report" in result) {
+        reports[result.sourceId] = result.report;
+      } else {
+        errors[result.sourceId] = result.error;
+      }
+    }
+    return { reports, errors };
+  }
+
+  async function refreshEvaluationReports(nextSources: VideoSource[]) {
+    const nextReports = await loadEvaluationReports(nextSources);
+    setEvaluationReports(nextReports.reports);
+    setEvaluationErrors(nextReports.errors);
   }
 
   async function handleCreateSource(payload: VideoSourceCreate) {
@@ -95,10 +141,13 @@ export function Dashboard() {
             async (source) => [source.id, await getObservationSummary(source.id)] as const,
           ),
         );
+        const nextReports = await loadEvaluationReports(sourceResponse);
         if (isMounted) {
           setHealth(healthResponse);
           setSources(sourceResponse);
           setSummaries(Object.fromEntries(summaryEntries));
+          setEvaluationReports(nextReports.reports);
+          setEvaluationErrors(nextReports.errors);
         }
       })
       .catch((unknownError: unknown) => {
@@ -189,6 +238,15 @@ export function Dashboard() {
       <section className="panel full-width-panel">
         <h2>Phase 2 visual observation summary</h2>
         <DetectionSummaryPanel sources={sources} summaries={summaries} />
+      </section>
+
+      <section className="panel full-width-panel">
+        <h2>Phase 3 detector evaluation reports</h2>
+        <DetectorEvaluationPanel
+          sources={sources}
+          reports={evaluationReports}
+          errors={evaluationErrors}
+        />
       </section>
 
       <section className="panel full-width-panel">

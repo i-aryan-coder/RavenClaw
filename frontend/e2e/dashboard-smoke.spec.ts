@@ -117,6 +117,34 @@ const sources = [
   },
 ];
 
+function evaluationReport(sourceId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    source_id: sourceId,
+    selected_run_id: null,
+    detector_name: null,
+    detector_version: null,
+    detector_config: { confidence_threshold: null, frame_limit: null },
+    run_status: null,
+    run_last_error: null,
+    total_frames: 0,
+    processed_frames: 0,
+    observation_count: 0,
+    category_counts: [],
+    confidence: { min_confidence: null, max_confidence: null, average_confidence: null },
+    verification_counts: { unverified: 0, needs_review: 0, verified: 0, rejected: 0 },
+    review_coverage_percent: 0,
+    low_confidence_threshold: 0.5,
+    low_confidence_count: 0,
+    confidence_bands: [],
+    recommended_review_steps: [
+      "Run detection on extracted frames before evaluating detector output for analyst review.",
+    ],
+    safety_boundary:
+      "Detector evaluation summarizes stored visual observations for human evidence review only.",
+    ...overrides,
+  };
+}
+
 async function mockBackend(page: Page) {
   const registeredSources: Array<Record<string, unknown>> = [...sources];
 
@@ -320,6 +348,54 @@ async function mockBackend(page: Page) {
     });
   });
 
+  await page.route("**/api/video-sources/*/detections/evaluation-report", async (route) => {
+    const sourceId = route.request().url().split("/api/video-sources/")[1].split("/")[0];
+    if (sourceId === "source-charlie") {
+      await route.fulfill({
+        status: 500,
+        json: {
+          detail: "verbose backend failure detail should stay hidden",
+        },
+      });
+      return;
+    }
+
+    if (sourceId === "source-alpha") {
+      await route.fulfill({
+        json: evaluationReport(sourceId, {
+          selected_run_id: "run-alpha",
+          detector_name: "baseline_cv",
+          detector_version: "1.0.0",
+          detector_config: { confidence_threshold: 0.35, frame_limit: 2 },
+          run_status: "completed",
+          total_frames: 2,
+          processed_frames: 2,
+          observation_count: 4,
+          category_counts: [
+            { name: "vehicle_like", count: 3 },
+            { name: "person_like", count: 1 },
+          ],
+          confidence: { min_confidence: 0.35, max_confidence: 0.87, average_confidence: 0.61 },
+          verification_counts: { unverified: 1, needs_review: 2, verified: 1, rejected: 0 },
+          review_coverage_percent: 75,
+          low_confidence_count: 1,
+          confidence_bands: [
+            { name: "low_lt_0_50", count: 1 },
+            { name: "medium_0_50_to_0_74", count: 2 },
+            { name: "high_gte_0_75", count: 1 },
+          ],
+          recommended_review_steps: [
+            "Review unverified observations and record analyst verification decisions.",
+            "Resolve needs-review observations with evidence-linked analyst notes.",
+          ],
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({ json: evaluationReport(sourceId) });
+  });
+
   await page.route("**/api/video-sources/*/frames/latest", async (route) => {
     const sourceId = route.request().url().split("/api/video-sources/")[1].split("/")[0];
     await route.fulfill({
@@ -521,6 +597,19 @@ test("dashboard production smoke uses mocked local backend evidence", async ({ p
   await expect(feedGrid.getByRole("heading", { name: "Drone Bravo" })).toBeVisible();
   await expect(feedGrid.getByText("healthy", { exact: true })).toBeVisible();
   await expect(feedGrid.getByText("stale", { exact: true })).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Phase 3 detector evaluation reports" })).toBeVisible();
+  await expect(page.getByText("baseline_cv · 1.0.0")).toBeVisible();
+  await expect(page.getByText("2 / 2")).toBeVisible();
+  await expect(page.getByText("75%")).toBeVisible();
+  await expect(page.getByText("Threshold 0.35 · Frame limit 2")).toBeVisible();
+  await expect(page.getByText("No detection run").first()).toBeVisible();
+  await expect(page.getByText("Detector evaluation report is unavailable for this source.")).toBeVisible();
+  await expect(page.getByText("unredacted-runtime-token")).toHaveCount(0);
+  await expect(page.getByText("verbose backend failure detail")).toHaveCount(0);
+  await expect(page.getByText(/accuracy/i)).toHaveCount(0);
+  await expect(page.getByText(/precision/i)).toHaveCount(0);
+  await expect(page.getByText(/recall/i)).toHaveCount(0);
 
   await page.getByLabel("Source name").fill("Drone Delta");
   await page.locator("form.source-form select").selectOption("rtsp");

@@ -148,6 +148,46 @@ export interface ObservationSummary {
   categories: ObservationCategorySummary[];
 }
 
+export interface DetectionEvaluationDetectorConfig {
+  confidence_threshold: number | null;
+  frame_limit: number | null;
+}
+
+export interface DetectionEvaluationConfidenceStats {
+  min_confidence: number | null;
+  max_confidence: number | null;
+  average_confidence: number | null;
+}
+
+export interface DetectionEvaluationVerificationCounts {
+  unverified: number;
+  needs_review: number;
+  verified: number;
+  rejected: number;
+}
+
+export interface DetectionEvaluationReport {
+  source_id: string;
+  selected_run_id: string | null;
+  detector_name: string | null;
+  detector_version: string | null;
+  detector_config: DetectionEvaluationDetectorConfig;
+  run_status: DetectionRunStatus | null;
+  run_last_error: string | null;
+  total_frames: number;
+  processed_frames: number;
+  observation_count: number;
+  category_counts: MetricCount[];
+  confidence: DetectionEvaluationConfidenceStats;
+  verification_counts: DetectionEvaluationVerificationCounts;
+  review_coverage_percent: number;
+  low_confidence_threshold: number;
+  low_confidence_count: number;
+  confidence_bands: MetricCount[];
+  recommended_review_steps: string[];
+  safety_boundary: string;
+}
+
 export type VerificationStatus = "unverified" | "verified" | "rejected" | "needs_review";
 export type AlertSeverity = "low" | "medium" | "high";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
@@ -502,6 +542,14 @@ export async function startDetectionRun(
 
 export async function getObservationSummary(sourceId: string): Promise<ObservationSummary> {
   return request<ObservationSummary>(`/api/video-sources/${sourceId}/detections/summary`);
+}
+
+export async function getDetectionEvaluationReport(
+  sourceId: string,
+): Promise<DetectionEvaluationReport> {
+  return request<DetectionEvaluationReport>(
+    `/api/video-sources/${encodeURIComponent(sourceId)}/detections/evaluation-report`,
+  );
 }
 
 export async function listObservations(sourceId: string, limit = 25): Promise<VisualObservation[]> {

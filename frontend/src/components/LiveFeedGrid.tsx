@@ -1,8 +1,9 @@
 import { AlertTriangle, Camera, Film, RadioTower } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   getLatestVideoFrame,
+  getMultiFeedHealth,
   getVideoFrameImageUrl,
   type MultiFeedActionResponse,
   type VideoFrame,
@@ -18,6 +19,7 @@ interface LiveFeedGridProps {
 }
 
 const MAX_GRID_SOURCES = 5;
+const LIVE_REFRESH_INTERVAL_MS = 5000;
 
 interface LatestFramePreview {
   frame: VideoFrame;
@@ -104,12 +106,19 @@ function selectFeedSources(sources: VideoSource[]): VideoSource[] {
 }
 
 export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onStopMultiFeed }: LiveFeedGridProps) {
-  const visibleSources = useMemo(() => selectFeedSources(sources), [sources]);
+  const [sourceSnapshots, setSourceSnapshots] = useState<Record<string, VideoSource>>({});
+  const hydratedSources = useMemo(
+    () => sources.map((source) => sourceSnapshots[source.id] ?? source),
+    [sources, sourceSnapshots],
+  );
+  const visibleSources = useMemo(() => selectFeedSources(hydratedSources), [hydratedSources]);
   const [latestFrames, setLatestFrames] = useState<Record<string, LatestFramePreview>>({});
+  const [lastRefreshAt, setLastRefreshAt] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [workflowResult, setWorkflowResult] = useState<MultiFeedActionResponse | null>(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [workflowPending, setWorkflowPending] = useState<"start" | "stop" | null>(null);
-  const hasStreamSources = sources.some(
+  const hasStreamSources = hydratedSources.some(
     (source) => source.source_type === "rtsp" || source.source_type === "webrtc",
   );
   const visibleStreamSources = visibleSources.filter(
@@ -150,37 +159,70 @@ export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onSto
     }
   }
 
-  useEffect(() => {
-    let isMounted = true;
-    const sourcesWithFrames = visibleSources.filter((source) => source.extracted_frame_count > 0);
-
-    if (sourcesWithFrames.length === 0) {
-      setLatestFrames({});
-      return () => {
-        isMounted = false;
-      };
+  const refreshVisibleEvidence = useCallback(async (signal?: AbortSignal) => {
+    const nextSnapshots: Record<string, VideoSource> = {};
+    if (hasStreamSources) {
+      const health = await getMultiFeedHealth();
+      for (const item of health.items) {
+        nextSnapshots[item.id] = item;
+      }
     }
 
-    Promise.all(
+    const nextVisibleSources = selectFeedSources(
+      sources.map((source) => nextSnapshots[source.id] ?? source),
+    );
+    const sourcesWithFrames = nextVisibleSources.filter((source) => source.extracted_frame_count > 0);
+    const frameEntries = await Promise.all(
       sourcesWithFrames.map(async (source) => {
         try {
           const frame = await getLatestVideoFrame(source.id);
-          return [source.id, { frame, imageUrl: getVideoFrameImageUrl(source.id, frame.id) }] as const;
+          return [
+            source.id,
+            {
+              frame,
+              imageUrl: `${getVideoFrameImageUrl(source.id, frame.id)}?refresh=${encodeURIComponent(
+                frame.created_at,
+              )}`,
+            },
+          ] as const;
         } catch {
           return null;
         }
       }),
-    ).then((entries) => {
-      if (!isMounted) {
-        return;
+    );
+    if (signal?.aborted) {
+      return;
+    }
+    setSourceSnapshots(nextSnapshots);
+    setLatestFrames(Object.fromEntries(frameEntries.filter((entry) => entry !== null)));
+    setLastRefreshAt(new Date().toLocaleTimeString());
+    setRefreshError(null);
+  }, [hasStreamSources, sources]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshVisibleEvidence(controller.signal).catch((unknownError) => {
+      if (!controller.signal.aborted) {
+        setRefreshError(
+          unknownError instanceof Error ? unknownError.message : "Live evidence refresh failed.",
+        );
       }
-      setLatestFrames(Object.fromEntries(entries.filter((entry) => entry !== null)));
     });
+    const interval = window.setInterval(() => {
+      void refreshVisibleEvidence(controller.signal).catch((unknownError) => {
+        if (!controller.signal.aborted) {
+          setRefreshError(
+            unknownError instanceof Error ? unknownError.message : "Live evidence refresh failed.",
+          );
+        }
+      });
+    }, LIVE_REFRESH_INTERVAL_MS);
 
     return () => {
-      isMounted = false;
+      controller.abort();
+      window.clearInterval(interval);
     };
-  }, [visibleSources]);
+  }, [refreshVisibleEvidence]);
 
   return (
     <div className="live-feed-grid-panel">
@@ -199,8 +241,10 @@ export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onSto
           <span>
             {sources.length} registered source{sources.length === 1 ? "" : "s"}
           </span>
+          {lastRefreshAt ? <span>Refreshed {lastRefreshAt}</span> : null}
         </div>
       </div>
+      {refreshError ? <p className="error-banner">Live evidence refresh issue: {refreshError}</p> : null}
 
       <div className="multi-feed-workflow" aria-label="Multi-feed workflow controls">
         <div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  generateMovementCandidates,
   listMovementEvents,
   reviewMovementEvent,
   type MovementEvent,
@@ -78,6 +79,27 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
     await refreshEvents();
   }
 
+  async function handleGenerateCandidates() {
+    if (!selectedSourceId) {
+      return;
+    }
+    setMessage(null);
+    try {
+      const response = await generateMovementCandidates(selectedSourceId, lookbackMinutes);
+      await refreshEvents();
+      setMessage(
+        `Generated ${response.created_count} new movement candidate${response.created_count === 1 ? "" : "s"}; reused ${response.reused_count} existing pair${response.reused_count === 1 ? "" : "s"}.`,
+      );
+      setSafetyBoundary(response.safety_boundary);
+    } catch (unknownError) {
+      setMessage(
+        unknownError instanceof Error
+          ? unknownError.message
+          : "Unable to generate movement candidates.",
+      );
+    }
+  }
+
   if (sourceOptions.length === 0) {
     return (
       <p className="empty-state">
@@ -113,6 +135,9 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
         </label>
         <button type="button" onClick={() => void refreshEvents()}>
           Refresh movement events
+        </button>
+        <button type="button" onClick={() => void handleGenerateCandidates()}>
+          Generate movement candidates
         </button>
       </div>
 

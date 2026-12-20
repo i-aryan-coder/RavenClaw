@@ -173,6 +173,78 @@ def run_http_smoke(
     print(f"PASS: retention cleanup returned total_removed_frames={cleanup.get('total_removed_frames')!r}")
 
 
+def run_rtsp_runtime_smoke(base_url: str, *, api_token: str, env: dict[str, str]) -> None:
+    if not env.get("RTSP_SOURCES_JSON"):
+        print("SKIP: RTSP runtime smoke skipped because RTSP_SOURCES_JSON is unset")
+        return
+
+    normalized = base_url.rstrip("/")
+    preview = request_json(
+        "GET",
+        f"{normalized}/api/runtime/rtsp-sources/preview",
+        api_token=api_token,
+    )
+    valid_count = int(preview.get("valid_count") or 0)
+    print(
+        "PASS: RTSP runtime preview returned "
+        f"source_count={preview.get('source_count')!r} valid_count={valid_count!r}"
+    )
+    if valid_count == 0:
+        print("SKIP: RTSP import/start smoke skipped because no valid runtime sources were previewed")
+        return
+
+    imported = request_json(
+        "POST",
+        f"{normalized}/api/runtime/rtsp-sources/import",
+        api_token=api_token,
+    )
+    imported_items = imported.get("items") or []
+    source_ids = [item["source_id"] for item in imported_items[:5] if item.get("source_id")]
+    print(f"PASS: RTSP runtime import returned imported_count={imported.get('imported_count')!r}")
+    if not source_ids:
+        print("SKIP: multi-feed start smoke skipped because import returned no source IDs")
+        return
+
+    started = request_json(
+        "POST",
+        f"{normalized}/api/video-sources/multi-feed/start",
+        api_token=api_token,
+        payload={"source_ids": source_ids},
+    )
+    print(
+        "PASS: multi-feed start returned "
+        f"requested_count={started.get('requested_count')!r} affected_count={started.get('affected_count')!r}"
+    )
+
+    health = request_json(
+        "GET",
+        f"{normalized}/api/video-sources/multi-feed/health",
+        api_token=api_token,
+    )
+    print(
+        "PASS: multi-feed health returned "
+        f"running_count={health.get('running_count')!r} healthy_count={health.get('healthy_count')!r}"
+    )
+
+    for source_id in source_ids:
+        try:
+            frame = request_json(
+                "GET",
+                f"{normalized}/api/video-sources/{source_id}/frames/latest",
+                api_token=api_token,
+                timeout_seconds=5,
+            )
+        except HTTPError as exc:
+            if exc.code == 404:
+                print(f"NEXT: latest frame not available yet for source_id={source_id}")
+                continue
+            raise
+        print(
+            "PASS: latest frame endpoint returned "
+            f"source_id={source_id} frame_index={frame.get('frame_index')!r}"
+        )
+
+
 def run_browser_smoke(root: Path, env: dict[str, str]) -> None:
     run_command(["npm", "run", "test:e2e", "--", "dashboard-smoke.spec.ts"], cwd=root / "frontend", env=env)
 
@@ -219,6 +291,7 @@ def main() -> int:
         timeout_seconds=args.timeout_seconds,
         poll_interval_seconds=args.poll_interval_seconds,
     )
+    run_rtsp_runtime_smoke(args.base_url, api_token=secrets.api_token, env=env)
     if not args.skip_browser_smoke:
         run_browser_smoke(root, env)
     print("PASS: local production smoke completed")

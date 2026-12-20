@@ -84,3 +84,50 @@ def test_safe_env_snapshot_redacts_sensitive_values() -> None:
         "POSTGRES_PASSWORD": "<set:16 chars>",
         "RTSP_SOURCES_JSON": "<set:28 chars>",
     }
+
+
+def test_rtsp_runtime_smoke_skips_without_config(capsys) -> None:
+    smoke = load_smoke_module()
+
+    smoke.run_rtsp_runtime_smoke("http://localhost:8080", api_token="a" * 32, env={})
+
+    assert "RTSP runtime smoke skipped" in capsys.readouterr().out
+
+
+def test_rtsp_runtime_smoke_uses_redacted_counts_without_printing_urls(monkeypatch, capsys) -> None:
+    smoke = load_smoke_module()
+    calls: list[tuple[str, str]] = []
+
+    def fake_request_json(method: str, url: str, **kwargs):
+        calls.append((method, url))
+        if url.endswith("/api/runtime/rtsp-sources/preview"):
+            return {"source_count": 1, "valid_count": 1}
+        if url.endswith("/api/runtime/rtsp-sources/import"):
+            return {"imported_count": 1, "items": [{"source_id": "source-1"}]}
+        if url.endswith("/api/video-sources/multi-feed/start"):
+            return {"requested_count": 1, "affected_count": 1}
+        if url.endswith("/api/video-sources/multi-feed/health"):
+            return {"running_count": 1, "healthy_count": 0}
+        if url.endswith("/api/video-sources/source-1/frames/latest"):
+            return {"frame_index": 7}
+        raise AssertionError(f"unexpected URL: {url}")
+
+    monkeypatch.setattr(smoke, "request_json", fake_request_json)
+
+    smoke.run_rtsp_runtime_smoke(
+        "http://localhost:8080",
+        api_token="a" * 32,
+        env={"RTSP_SOURCES_JSON": "rtsp://example.invalid/private-token"},
+    )
+
+    output = capsys.readouterr().out
+    assert "valid_count=1" in output
+    assert "frame_index=7" in output
+    assert "private-token" not in output
+    assert calls == [
+        ("GET", "http://localhost:8080/api/runtime/rtsp-sources/preview"),
+        ("POST", "http://localhost:8080/api/runtime/rtsp-sources/import"),
+        ("POST", "http://localhost:8080/api/video-sources/multi-feed/start"),
+        ("GET", "http://localhost:8080/api/video-sources/multi-feed/health"),
+        ("GET", "http://localhost:8080/api/video-sources/source-1/frames/latest"),
+    ]

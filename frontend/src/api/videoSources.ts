@@ -183,6 +183,14 @@ export interface MovementEventList {
   safety_boundary: string;
 }
 
+export interface MovementCandidateGenerationResponse {
+  created_count: number;
+  reused_count: number;
+  skipped_count: number;
+  items: MovementEvent[];
+  safety_boundary: string;
+}
+
 export interface AnalystAlert {
   id: string;
   source_id: string;
@@ -514,6 +522,19 @@ export async function listMovementEvents(
 ): Promise<MovementEventList> {
   return request<MovementEventList>(
     `/api/video-sources/${sourceId}/tracking/events?lookback_minutes=${lookbackMinutes}`,
+  );
+}
+
+export async function generateMovementCandidates(
+  sourceId: string,
+  lookbackMinutes = 30,
+): Promise<MovementCandidateGenerationResponse> {
+  return request<MovementCandidateGenerationResponse>(
+    `/api/video-sources/${sourceId}/tracking/events/generate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ lookback_minutes: lookbackMinutes }),
+    },
   );
 }
 

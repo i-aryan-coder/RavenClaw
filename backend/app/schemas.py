@@ -350,6 +350,26 @@ class MovementEventListResponse(BaseModel):
     )
 
 
+class MovementCandidateGenerationRequest(BaseModel):
+    lookback_minutes: float = Field(default=30.0, gt=0.0, le=24 * 60)
+    max_candidates: int = Field(default=25, ge=1, le=100)
+    max_pair_gap_seconds: float = Field(default=300.0, gt=0.0, le=24 * 60 * 60)
+    min_pixel_distance: float = Field(default=12.0, ge=0.0)
+    min_confidence: float = Field(default=0.35, ge=0.0, le=1.0)
+
+
+class MovementCandidateGenerationResponse(BaseModel):
+    created_count: int
+    reused_count: int
+    skipped_count: int
+    items: list[MovementEventRead]
+    safety_boundary: str = (
+        "Generated movement candidates are unverified temporal evidence for human analyst review; "
+        "they do not infer hostile intent, direct drones, recommend field response, or provide "
+        "operational action guidance."
+    )
+
+
 class MovementEventReviewUpdate(BaseModel):
     verification_status: VerificationStatus
     analyst_name: str = Field(min_length=1, max_length=120)

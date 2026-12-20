@@ -128,6 +128,82 @@ def create_movement_event(
     return event
 
 
+def generate_movement_candidates(
+    db: Session,
+    source_id: str,
+    *,
+    lookback_minutes: float,
+    max_candidates: int,
+    max_pair_gap_seconds: float,
+    min_pixel_distance: float,
+    min_confidence: float,
+) -> tuple[list[MovementEvent], int, int]:
+    latest_seconds = db.scalar(
+        select(func.max(VisualObservation.timestamp_seconds)).where(
+            VisualObservation.source_id == source_id
+        )
+    )
+    if latest_seconds is None:
+        return [], 0, 0
+
+    earliest_seconds = float(latest_seconds) - lookback_minutes * 60
+    statement: Select[tuple[VisualObservation]] = (
+        select(VisualObservation)
+        .where(
+            VisualObservation.source_id == source_id,
+            VisualObservation.timestamp_seconds >= earliest_seconds,
+            VisualObservation.confidence >= min_confidence,
+        )
+        .order_by(
+            VisualObservation.category.asc(),
+            VisualObservation.label.asc(),
+            VisualObservation.timestamp_seconds.asc(),
+            VisualObservation.confidence.desc(),
+        )
+    )
+    observations = list(db.scalars(statement).all())
+    latest_by_identity: dict[tuple[str, str], VisualObservation] = {}
+    events: list[MovementEvent] = []
+    reused_count = 0
+    skipped_count = 0
+
+    for observation in observations:
+        identity = (observation.category, observation.label)
+        previous = latest_by_identity.get(identity)
+        latest_by_identity[identity] = observation
+        if previous is None:
+            skipped_count += 1
+            continue
+        if observation.timestamp_seconds - previous.timestamp_seconds > max_pair_gap_seconds:
+            skipped_count += 1
+            continue
+        distance = calculate_pixel_distance(previous, observation)
+        if distance < min_pixel_distance:
+            skipped_count += 1
+            continue
+        existing = _get_existing_movement_event(db, source_id, previous.id, observation.id)
+        if existing is not None:
+            events.append(existing)
+            reused_count += 1
+        else:
+            event = create_movement_event(
+                db,
+                source_id,
+                MovementEventCreate(
+                    start_observation_id=previous.id,
+                    end_observation_id=observation.id,
+                    min_pixel_distance=min_pixel_distance,
+                ),
+                previous,
+                observation,
+            )
+            events.append(event)
+        if len(events) >= max_candidates:
+            break
+
+    return events, reused_count, skipped_count
+
+
 def review_movement_event(
     db: Session,
     event: MovementEvent,

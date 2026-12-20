@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.schemas import (
     MovementEventActionResponse,
+    MovementCandidateGenerationRequest,
+    MovementCandidateGenerationResponse,
     MovementEventCreate,
     MovementEventListResponse,
     MovementEventRead,
@@ -16,6 +18,7 @@ from app.schemas import (
 from app.services.tracking_repository import (
     calculate_pixel_distance,
     create_movement_event,
+    generate_movement_candidates,
     get_source_movement_event,
     get_source_observation,
     list_movement_events,
@@ -101,6 +104,31 @@ def post_movement_event(
     return MovementEventActionResponse(
         event=movement_event_to_schema(event),
         message="Movement candidate created for human analyst review.",
+    )
+
+
+@router.post("/events/generate", response_model=MovementCandidateGenerationResponse)
+def post_generate_movement_candidates(
+    source_id: str,
+    payload: MovementCandidateGenerationRequest,
+    db: DbSession,
+) -> MovementCandidateGenerationResponse:
+    if get_video_source(db, source_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
+    events, reused_count, skipped_count = generate_movement_candidates(
+        db,
+        source_id,
+        lookback_minutes=payload.lookback_minutes,
+        max_candidates=payload.max_candidates,
+        max_pair_gap_seconds=payload.max_pair_gap_seconds,
+        min_pixel_distance=payload.min_pixel_distance,
+        min_confidence=payload.min_confidence,
+    )
+    return MovementCandidateGenerationResponse(
+        created_count=max(len(events) - reused_count, 0),
+        reused_count=reused_count,
+        skipped_count=skipped_count,
+        items=[movement_event_to_schema(event) for event in events],
     )
 
 

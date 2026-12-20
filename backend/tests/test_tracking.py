@@ -208,6 +208,60 @@ def test_duplicate_movement_event_reuses_exact_observation_pair(
         assert len(db.scalars(select(MovementEvent)).all()) == 1
 
 
+def test_generate_movement_candidates_creates_unverified_temporal_evidence(
+    client: TestClient,
+) -> None:
+    data = seed_observations(client)
+    source_id = str(data["source_id"])
+
+    response = client.post(
+        f"/api/video-sources/{source_id}/tracking/events/generate",
+        json={"lookback_minutes": 30, "min_pixel_distance": 10.0},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["created_count"] == 1
+    assert body["reused_count"] == 0
+    assert body["skipped_count"] >= 1
+    assert "human analyst review" in body["safety_boundary"]
+    event = body["items"][0]
+    assert event["source_id"] == source_id
+    assert event["start_observation_id"] == data["start_observation_id"]
+    assert event["end_observation_id"] == data["end_observation_id"]
+    assert event["verification_status"] == "unverified"
+    assert event["event_type"] == "movement_candidate"
+    disallowed_terms = ("target", "engage", "strike", "hostile action")
+    combined_text = json.dumps(body).lower()
+    assert all(term not in combined_text for term in disallowed_terms)
+
+
+def test_generate_movement_candidates_reuses_existing_observation_pair(
+    client: TestClient,
+) -> None:
+    data = seed_observations(client)
+    source_id = str(data["source_id"])
+    first = client.post(
+        f"/api/video-sources/{source_id}/tracking/events/generate",
+        json={"lookback_minutes": 30, "min_pixel_distance": 10.0},
+    )
+    assert first.status_code == 200
+
+    second = client.post(
+        f"/api/video-sources/{source_id}/tracking/events/generate",
+        json={"lookback_minutes": 30, "min_pixel_distance": 10.0},
+    )
+
+    assert second.status_code == 200
+    body = second.json()
+    assert body["created_count"] == 0
+    assert body["reused_count"] == 1
+    assert body["items"][0]["id"] == first.json()["items"][0]["id"]
+    testing_session = client.app.state.testing_session
+    with testing_session() as db:
+        assert len(db.scalars(select(MovementEvent)).all()) == 1
+
+
 def test_source_event_listing_respects_limit_status_and_source(client: TestClient) -> None:
     data = seed_observations(client)
     source_id = str(data["source_id"])

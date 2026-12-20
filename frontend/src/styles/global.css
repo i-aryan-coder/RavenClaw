@@ -500,6 +500,26 @@ td em {
   font-weight: 700;
 }
 
+.live-feed-card__diagnostic {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid rgba(96, 165, 250, 0.22);
+  border-radius: 14px;
+  background: rgba(30, 41, 59, 0.58);
+}
+
+.live-feed-card__diagnostic strong {
+  color: #bfdbfe;
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.live-feed-card__diagnostic span {
+  color: #e2e8f0;
+}
+
 .live-feed-card__actions {
   padding-top: 2px;
 }

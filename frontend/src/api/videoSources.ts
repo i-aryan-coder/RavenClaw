@@ -1,6 +1,21 @@
 export type SourceType = "file" | "rtsp" | "webrtc" | "synthetic";
 export type SourceStatus = "registered" | "running" | "stopped" | "completed" | "error";
 export type SourceHealthStatus = "healthy" | "stale" | "offline" | "error" | "pending";
+export type SourceHealthDiagnosticState =
+  | "ready"
+  | "warming_up"
+  | "stale"
+  | "offline"
+  | "error"
+  | "missing_evidence";
+
+export interface SourceHealthDiagnostic {
+  state: SourceHealthDiagnosticState;
+  summary: string;
+  detail: string;
+  operator_next_step: string;
+  action_required: boolean;
+}
 
 export interface VideoSource {
   id: string;
@@ -17,6 +32,7 @@ export interface VideoSource {
   duration_seconds: number | null;
   last_error: string | null;
   health_status: SourceHealthStatus;
+  health_diagnostic: SourceHealthDiagnostic;
   latest_frame_at: string | null;
   seconds_since_latest_frame: number | null;
   created_at: string;

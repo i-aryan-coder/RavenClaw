@@ -2,6 +2,55 @@ import { expect, test, type Page } from "@playwright/test";
 
 const now = "2025-12-17T12:00:00.000Z";
 
+function healthDiagnostic(healthStatus: string) {
+  if (healthStatus === "error") {
+    return {
+      state: "error",
+      summary: "Capture error",
+      detail: "Capture worker reported an error before latest-frame evidence could refresh.",
+      operator_next_step:
+        "Review processing jobs and capture logs; validate the private runtime source outside dashboard output.",
+      action_required: true,
+    };
+  }
+  if (healthStatus === "stale") {
+    return {
+      state: "stale",
+      summary: "Stale latest frame",
+      detail: "Latest stored frame is 91s old.",
+      operator_next_step:
+        "Confirm the capture worker is still running and the private stream is reachable before relying on current evidence.",
+      action_required: true,
+    };
+  }
+  if (healthStatus === "offline") {
+    return {
+      state: "offline",
+      summary: "Source offline",
+      detail: "Source is stopped and is not sampling live frame evidence.",
+      operator_next_step: "Start the source when current latest-frame evidence is required.",
+      action_required: false,
+    };
+  }
+  if (healthStatus === "pending") {
+    return {
+      state: "missing_evidence",
+      summary: "No latest-frame evidence",
+      detail: "Source is registered, but no latest frame has been stored yet.",
+      operator_next_step: "Start the source to collect latest-frame evidence for analyst review.",
+      action_required: false,
+    };
+  }
+  return {
+    state: "ready",
+    summary: "Latest-frame evidence current",
+    detail: "Latest stored frame is inside the expected refresh window.",
+    operator_next_step:
+      "Continue analyst review; observations remain unverified until supporting evidence is reviewed.",
+    action_required: false,
+  };
+}
+
 const sources = [
   {
     id: "source-alpha",
@@ -18,6 +67,7 @@ const sources = [
     duration_seconds: null,
     last_error: null,
     health_status: "healthy",
+    health_diagnostic: healthDiagnostic("healthy"),
     latest_frame_at: now,
     seconds_since_latest_frame: 3.2,
     created_at: now,
@@ -38,6 +88,7 @@ const sources = [
     duration_seconds: null,
     last_error: null,
     health_status: "stale",
+    health_diagnostic: healthDiagnostic("stale"),
     latest_frame_at: now,
     seconds_since_latest_frame: 91.4,
     created_at: now,
@@ -58,6 +109,7 @@ const sources = [
     duration_seconds: null,
     last_error: "RTSP reconnect limit reached",
     health_status: "error",
+    health_diagnostic: healthDiagnostic("error"),
     latest_frame_at: null,
     seconds_since_latest_frame: null,
     created_at: now,
@@ -90,6 +142,7 @@ async function mockBackend(page: Page) {
           uri: payload.uri,
           status: "registered",
           health_status: "pending",
+          health_diagnostic: healthDiagnostic("pending"),
           extracted_frame_count: 0,
         },
       });
@@ -101,6 +154,7 @@ async function mockBackend(page: Page) {
         uri: payload.uri,
         status: "registered",
         health_status: "pending",
+        health_diagnostic: healthDiagnostic("pending"),
         extracted_frame_count: 0,
       });
       return;
@@ -153,6 +207,7 @@ async function mockBackend(page: Page) {
       uri: "rtsp://example.local/live/foxtrot",
       status: "registered",
       health_status: "pending",
+      health_diagnostic: healthDiagnostic("pending"),
     });
     await route.fulfill({
       json: {
@@ -195,6 +250,7 @@ async function mockBackend(page: Page) {
       .map((source) => {
         source.status = "running";
         source.health_status = "healthy";
+        source.health_diagnostic = healthDiagnostic("healthy");
         source.last_error = null;
         return {
           source,
@@ -238,6 +294,7 @@ async function mockBackend(page: Page) {
       .map((source) => {
         source.status = "stopped";
         source.health_status = "offline";
+        source.health_diagnostic = healthDiagnostic("offline");
         return { source, message: "Stop requested.", job: null };
       });
     await route.fulfill({

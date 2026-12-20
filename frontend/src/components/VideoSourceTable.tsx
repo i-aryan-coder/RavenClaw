@@ -18,6 +18,13 @@ function formatHealthDetail(source: VideoSource): string {
   return `${Math.round(source.seconds_since_latest_frame)}s since latest frame`;
 }
 
+function formatSourceLocation(source: VideoSource): string {
+  if (source.source_type === "rtsp" || source.source_type === "webrtc") {
+    return "Private stream URI hidden; use runtime preview for redacted validation.";
+  }
+  return source.uri;
+}
+
 export function VideoSourceTable({
   sources,
   detectorName,
@@ -60,14 +67,17 @@ export function VideoSourceTable({
             <tr key={source.id}>
               <td>
                 <strong>{source.name}</strong>
-                <span>{source.uri}</span>
-                {source.last_error ? <em>{source.last_error}</em> : null}
+                <span>{formatSourceLocation(source)}</span>
+                {source.health_diagnostic.action_required ? (
+                  <em>{source.health_diagnostic.operator_next_step}</em>
+                ) : null}
               </td>
               <td>
                 <span className={`status-pill status-pill--${source.status}`}>{source.status}</span>
                 <span className={`status-pill status-pill--${source.health_status}`}>
                   {source.health_status}
                 </span>
+                <span>{source.health_diagnostic.summary}</span>
                 <span>{formatHealthDetail(source)}</span>
               </td>
               <td>{source.fps?.toFixed(2) ?? "-"}</td>

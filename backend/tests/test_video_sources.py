@@ -309,6 +309,15 @@ def test_video_source_read_includes_pending_health_contract(client: TestClient) 
     assert response.status_code == 201
     payload = response.json()
     assert payload["health_status"] == "pending"
+    assert payload["health_diagnostic"] == {
+        "state": "missing_evidence",
+        "summary": "No latest-frame evidence",
+        "detail": "Source is registered, but no latest frame has been stored yet.",
+        "operator_next_step": (
+            "Start the source to collect latest-frame evidence for analyst review."
+        ),
+        "action_required": False,
+    }
     assert payload["latest_frame_at"] is None
     assert payload["seconds_since_latest_frame"] is None
 
@@ -340,6 +349,9 @@ def test_video_source_health_reflects_latest_frame_recency(client: TestClient) -
     stale_response = client.get(f"/api/video-sources/{source_id}")
     assert stale_response.status_code == 200
     assert stale_response.json()["health_status"] == "stale"
+    assert stale_response.json()["health_diagnostic"]["state"] == "stale"
+    assert stale_response.json()["health_diagnostic"]["summary"] == "Stale latest frame"
+    assert "private stream" in stale_response.json()["health_diagnostic"]["operator_next_step"]
     assert stale_response.json()["seconds_since_latest_frame"] > 120
 
 
@@ -382,6 +394,10 @@ def test_video_source_health_reports_terminal_states(client: TestClient) -> None
     assert completed_response.json()["health_status"] == "healthy"
     assert stopped_response.json()["health_status"] == "offline"
     assert error_response.json()["health_status"] == "error"
+    assert error_response.json()["health_diagnostic"]["state"] == "error"
+    assert "capture failed" not in error_response.json()["health_diagnostic"]["detail"]
+    error_next_step = error_response.json()["health_diagnostic"]["operator_next_step"]
+    assert "private runtime source" in error_next_step
 
 
 def test_rtsp_start_samples_latest_frame_and_updates_status(

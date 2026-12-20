@@ -5,7 +5,12 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models import VideoFrame, VideoSource
-from app.schemas import SourceHealthStatus, VideoSourceCreate, VideoSourceRead
+from app.schemas import (
+    SourceHealthDiagnostic,
+    SourceHealthStatus,
+    VideoSourceCreate,
+    VideoSourceRead,
+)
 
 STALE_FRAME_SECONDS = 120.0
 
@@ -56,6 +61,7 @@ def source_to_schema(
 ) -> VideoSourceRead:
     latest_frame_at = latest_frame.created_at if latest_frame else None
     seconds_since_latest_frame = _seconds_since(latest_frame_at)
+    health_status = _derive_source_health(source, seconds_since_latest_frame)
     return VideoSourceRead(
         id=source.id,
         name=source.name,
@@ -70,7 +76,10 @@ def source_to_schema(
         fps=source.fps,
         duration_seconds=source.duration_seconds,
         last_error=source.last_error,
-        health_status=_derive_source_health(source, seconds_since_latest_frame),
+        health_status=health_status,
+        health_diagnostic=_build_health_diagnostic(
+            source, health_status, seconds_since_latest_frame
+        ),
         latest_frame_at=latest_frame_at,
         seconds_since_latest_frame=seconds_since_latest_frame,
         created_at=source.created_at,
@@ -128,6 +137,76 @@ def _derive_source_health(
     if source.status == "stopped":
         return "offline"
     return "pending"
+
+
+def _build_health_diagnostic(
+    source: VideoSource,
+    health_status: SourceHealthStatus,
+    seconds_since_latest_frame: float | None,
+) -> SourceHealthDiagnostic:
+    if health_status == "error":
+        return SourceHealthDiagnostic(
+            state="error",
+            summary="Capture error",
+            detail="Capture worker reported an error before latest-frame evidence could refresh.",
+            operator_next_step=(
+                "Review processing jobs and capture logs; validate the private runtime "
+                "source outside dashboard output."
+            ),
+            action_required=True,
+        )
+    if health_status == "stale":
+        return SourceHealthDiagnostic(
+            state="stale",
+            summary="Stale latest frame",
+            detail=f"Latest stored frame is {round(seconds_since_latest_frame or 0)}s old.",
+            operator_next_step=(
+                "Confirm the capture worker is still running and the private stream is "
+                "reachable before relying on current evidence."
+            ),
+            action_required=True,
+        )
+    if health_status == "healthy":
+        return SourceHealthDiagnostic(
+            state="ready",
+            summary="Latest-frame evidence current",
+            detail="Latest stored frame is inside the expected refresh window.",
+            operator_next_step=(
+                "Continue analyst review; observations remain unverified until supporting "
+                "evidence is reviewed."
+            ),
+            action_required=False,
+        )
+    if health_status == "offline":
+        return SourceHealthDiagnostic(
+            state="offline",
+            summary="Source offline",
+            detail="Source is stopped and is not sampling live frame evidence.",
+            operator_next_step=(
+                "Start the source when current latest-frame evidence is required."
+            ),
+            action_required=False,
+        )
+    if source.status == "running":
+        return SourceHealthDiagnostic(
+            state="warming_up",
+            summary="Stream warming up",
+            detail="Source is running, but no latest frame has been stored yet.",
+            operator_next_step=(
+                "Wait one refresh cycle, then check processing jobs and private stream "
+                "reachability if evidence is still missing."
+            ),
+            action_required=True,
+        )
+    return SourceHealthDiagnostic(
+        state="missing_evidence",
+        summary="No latest-frame evidence",
+        detail="Source is registered, but no latest frame has been stored yet.",
+        operator_next_step=(
+            "Start the source to collect latest-frame evidence for analyst review."
+        ),
+        action_required=False,
+    )
 
 
 def get_source_video_frame(db: Session, source_id: str, frame_id: str) -> VideoFrame | None:

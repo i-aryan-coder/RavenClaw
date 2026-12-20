@@ -50,18 +50,18 @@ function formatResolution(source: VideoSource): string {
 }
 
 function getFeedState(source: VideoSource): { label: string; detail: string; tone: string } {
-  if (source.health_status === "error" || source.last_error) {
+  if (source.health_status === "error") {
     return {
-      label: "Degraded",
-      detail: source.last_error ?? "Source reported an error state.",
+      label: source.health_diagnostic.summary,
+      detail: source.health_diagnostic.detail,
       tone: "error",
     };
   }
 
   if (source.health_status === "stale") {
     return {
-      label: "Stale latest frame",
-      detail: `${Math.round(source.seconds_since_latest_frame ?? 0)}s since latest stored frame.`,
+      label: source.health_diagnostic.summary,
+      detail: source.health_diagnostic.detail,
       tone: "pending",
     };
   }
@@ -76,15 +76,15 @@ function getFeedState(source: VideoSource): { label: string; detail: string; ton
 
   if (source.status === "running") {
     return {
-      label: "Stream warming up",
-      detail: "Source is running, but the latest-frame endpoint is not available yet.",
+      label: source.health_diagnostic.summary,
+      detail: source.health_diagnostic.detail,
       tone: "pending",
     };
   }
 
   return {
-    label: "Awaiting latest frame endpoint",
-    detail: "Use source controls and processing jobs to prepare evidence for analyst review.",
+    label: source.health_diagnostic.summary,
+    detail: source.health_diagnostic.detail,
     tone: "empty",
   };
 }
@@ -319,7 +319,7 @@ export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onSto
                       src={latestFrame.imageUrl}
                       alt={`Latest reviewed frame candidate for ${source.name}`}
                     />
-                  ) : source.last_error ? (
+                  ) : source.health_status === "error" ? (
                     <AlertTriangle aria-hidden="true" />
                   ) : (
                     <Film aria-hidden="true" />
@@ -339,6 +339,10 @@ export function LiveFeedGrid({ sources, onStart, onStop, onStartMultiFeed, onSto
                   </span>
 
                   <p>{feedState.detail}</p>
+                  <div className="live-feed-card__diagnostic">
+                    <strong>Operator diagnostic</strong>
+                    <span>{source.health_diagnostic.operator_next_step}</span>
+                  </div>
                   {latestFrame ? (
                     <p className="muted">
                       Frame {latestFrame.frame.frame_index} at {latestFrame.frame.timestamp_seconds.toFixed(2)}s.

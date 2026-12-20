@@ -238,6 +238,10 @@ The multi-feed workflow starts/stops capture only for source records selected by
 per-source results, and summarizes frame-recency health for evidence review. It does not direct drones,
 identify targets, recommend engagement, or provide operational action guidance.
 
+The dashboard live-feed grid and source table show redacted operator diagnostics for pending, stale,
+errored, offline, and missing latest-frame evidence. Private RTSP/WebRTC stream locations stay hidden in
+the operator UI; use the runtime preview endpoint for sanitized structure checks before import.
+
 ### 24-hour rolling frame retention cleanup
 
 `RTSP_FRAME_RETENTION_HOURS` defaults to `24` and bounds local frame evidence stored under
@@ -300,6 +304,12 @@ Before starting services on a shared workstation, run the preflight-only check:
 & .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py --preflight-only
 ```
 
+When `RTSP_SOURCES_JSON` is present, the preflight validates only the private runtime source shape:
+3-5 entries, unique names, and `rtsp://` or `rtsps://` URIs with hosts. It reports configured and valid
+source counts plus per-source checklist status, but it does not print RTSP URLs, hosts, query strings,
+tokens, or passwords. Missing `RTSP_SOURCES_JSON` remains a `NEXT` item in preflight-only mode so shared
+workstations can confirm Docker and repository readiness without camera secrets.
+
 The equivalent manual sequence remains useful for debugging individual steps:
 
 ```powershell
@@ -327,6 +337,13 @@ review quality metadata, evidence-bounded analyst alerts, audit trail, jobs pane
 all update from stored evidence. Keep RTSP credentials in private runtime configuration only; do not
 commit tokenized stream URLs. Real RTSP validation and real local-model validation remain explicit
 field-readiness blockers until configured and validated in the target deployment environment.
+
+During the full local production smoke, the RTSP runtime step previews and imports private sources,
+starts up to five imported feeds, checks aggregate source health and latest-frame endpoints, prints
+generic troubleshooting guidance for pending, stale, or errored feeds, then sends a stop request for
+the started feed set. If a latest frame is not available yet, inspect the source health response,
+processing jobs, and backend capture logs; do not copy RTSP URLs or tokens into logs, issues, commits,
+or analyst summaries.
 
 ## Safe Sample Videos
 

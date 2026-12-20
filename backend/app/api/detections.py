@@ -5,9 +5,11 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.schemas import (
+    DetectionEvaluationReport,
     DetectionRunActionResponse,
     DetectionRunCreate,
     DetectionRunListResponse,
+    DetectorName,
     ObservationCategorySummary,
     ObservationSummaryResponse,
     VisualObservationListResponse,
@@ -15,7 +17,10 @@ from app.schemas import (
 from app.services.baseline_detector import DETECTOR_NAME as BASELINE_DETECTOR_NAME
 from app.services.baseline_detector import run_baseline_detection
 from app.services.detection_repository import (
+    build_detection_evaluation_report,
     create_detection_run,
+    get_detection_run,
+    get_latest_detection_run_for_evaluation,
     list_detection_runs,
     list_observations,
     summarize_observations,
@@ -49,7 +54,13 @@ def start_detection_run(
             status_code=status.HTTP_409_CONFLICT,
             detail="Extract frames before starting detection.",
         )
-    run = create_detection_run(db, source_id, payload.detector_name)
+    run = create_detection_run(
+        db,
+        source_id,
+        payload.detector_name,
+        payload.confidence_threshold,
+        payload.frame_limit,
+    )
     job = create_processing_job(
         db,
         job_type="detection",
@@ -125,3 +136,29 @@ def get_observation_summary(source_id: str, db: DbSession) -> ObservationSummary
         total_observations=sum(category.count for category in categories),
         categories=categories,
     )
+
+
+@router.get("/evaluation-report", response_model=DetectionEvaluationReport)
+def get_detection_evaluation_report(
+    source_id: str,
+    db: DbSession,
+    run_id: str | None = None,
+    detector_name: DetectorName | None = None,
+) -> DetectionEvaluationReport:
+    source = get_video_source(db, source_id)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
+
+    if run_id is not None:
+        run = get_detection_run(db, run_id)
+        if run is None or run.source_id != source_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Detection run not found.")
+        if detector_name is not None and run.detector_name != detector_name:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Detection run not found for the requested detector.",
+            )
+    else:
+        run = get_latest_detection_run_for_evaluation(db, source_id, detector_name)
+
+    return build_detection_evaluation_report(db, source_id, run)

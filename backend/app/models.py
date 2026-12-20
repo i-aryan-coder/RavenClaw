@@ -92,6 +92,8 @@ class DetectionRun(Base):
     )
     detector_name: Mapped[str] = mapped_column(String(80), nullable=False, default="baseline_cv")
     detector_version: Mapped[str] = mapped_column(String(40), nullable=False, default="0.1.0")
+    requested_confidence_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    requested_frame_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
     total_frames: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     processed_frames: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

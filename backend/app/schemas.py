@@ -10,6 +10,7 @@ SourceHealthDiagnosticState = Literal[
     "ready", "warming_up", "stale", "offline", "error", "missing_evidence"
 ]
 DetectionRunStatus = Literal["queued", "running", "completed", "error"]
+DetectorName = Literal["baseline_cv", "yolo"]
 ObservationCategory = Literal["vehicle_like", "person_like", "unknown_object"]
 VerificationStatus = Literal["unverified", "verified", "rejected", "needs_review"]
 ProcessingJobStatus = Literal["queued", "running", "completed", "error"]
@@ -252,7 +253,7 @@ class MultiFeedHealthResponse(BaseModel):
 
 
 class DetectionRunCreate(BaseModel):
-    detector_name: Literal["baseline_cv", "yolo"] = "baseline_cv"
+    detector_name: DetectorName = "baseline_cv"
     frame_limit: int | None = Field(default=None, ge=1, le=1000)
     confidence_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
 
@@ -262,6 +263,8 @@ class DetectionRunRead(BaseModel):
     source_id: str
     detector_name: str
     detector_version: str
+    requested_confidence_threshold: float | None
+    requested_frame_limit: int | None
     status: DetectionRunStatus
     total_frames: int
     processed_frames: int
@@ -673,6 +676,50 @@ class ObservationSummaryResponse(BaseModel):
     source_id: str
     total_observations: int
     categories: list[ObservationCategorySummary]
+
+
+class DetectionEvaluationVerificationCounts(BaseModel):
+    unverified: int
+    needs_review: int
+    verified: int
+    rejected: int
+
+
+class DetectionEvaluationConfidenceStats(BaseModel):
+    min_confidence: float | None
+    max_confidence: float | None
+    average_confidence: float | None
+
+
+class DetectionEvaluationDetectorConfig(BaseModel):
+    confidence_threshold: float | None
+    frame_limit: int | None
+
+
+class DetectionEvaluationReport(BaseModel):
+    source_id: str
+    selected_run_id: str | None
+    detector_name: str | None
+    detector_version: str | None
+    detector_config: DetectionEvaluationDetectorConfig
+    run_status: DetectionRunStatus | None
+    run_last_error: str | None
+    total_frames: int
+    processed_frames: int
+    observation_count: int
+    category_counts: list["MetricCount"]
+    confidence: DetectionEvaluationConfidenceStats
+    verification_counts: DetectionEvaluationVerificationCounts
+    review_coverage_percent: float
+    low_confidence_threshold: float
+    low_confidence_count: int
+    confidence_bands: list["MetricCount"]
+    recommended_review_steps: list[str]
+    safety_boundary: str = (
+        "Detector evaluation summarizes stored visual observations for human evidence review only. "
+        "It does not measure ground-truth accuracy, infer hostile intent, identify targets, recommend "
+        "engagement, or automate operational action."
+    )
 
 
 class DetectionRunActionResponse(BaseModel):

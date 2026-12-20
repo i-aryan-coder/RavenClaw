@@ -30,6 +30,8 @@ Phase 0 establishes the local development foundation for an academic, simulated-
 - Keep every detection marked `unverified` for human analyst review.
 - Display source-level visual observation summaries in the dashboard.
 - Preserve a stable service/API boundary for later YOLO or other detector backends.
+- Provide a backend detector evaluation report that summarizes run status, observation categories,
+  confidence bands, and human verification coverage without claiming ground-truth accuracy.
 
 ## Phase 3 Capabilities
 
@@ -339,11 +341,14 @@ commit tokenized stream URLs. Real RTSP validation and real local-model validati
 field-readiness blockers until configured and validated in the target deployment environment.
 
 During the full local production smoke, the RTSP runtime step previews and imports private sources,
-starts up to five imported feeds, checks aggregate source health and latest-frame endpoints, prints
-generic troubleshooting guidance for pending, stale, or errored feeds, then sends a stop request for
-the started feed set. If a latest frame is not available yet, inspect the source health response,
-processing jobs, and backend capture logs; do not copy RTSP URLs or tokens into logs, issues, commits,
-or analyst summaries.
+starts up to five imported feeds, checks aggregate source health and latest-frame endpoints, prints a
+per-source RTSP health checklist from redacted diagnostics, then sends a stop request for the started
+feed set. The checklist reports source name, status, diagnostic state, latest-frame presence, and
+operator next steps only; it does not print RTSP URLs, hosts, query strings, last-error text, or
+tokens. Treat `FAIL` checklist rows as field-validation blockers until the capture worker, processing
+jobs, and private stream reachability are reviewed outside dashboard output. If a latest frame is not
+available yet, inspect the source health response, processing jobs, and backend capture logs; do not
+copy RTSP URLs or tokens into logs, issues, commits, or analyst summaries.
 
 ## Safe Sample Videos
 
@@ -368,6 +373,20 @@ sample_videos/ucf_aerial/actions1.mpg
 After frame extraction completes, use the dashboard **Detect** action to run the Phase 2 baseline
 detector. The baseline detector is intended for integration testing and analyst workflow validation;
 it is not a targeting or engagement system.
+
+For a bounded detector-quality review, use the backend evaluation report for a source:
+
+```powershell
+curl.exe http://localhost:8000/api/video-sources/source-id/detections/evaluation-report
+```
+
+The report summarizes the latest detection run, or a selected `run_id`/`detector_name`, using stored
+visual observations and analyst verification status. It includes descriptive category counts,
+confidence min/max/average, requested detector configuration, confidence bands, verification counts,
+review coverage, low-confidence counts, and recommended analyst review steps. These metrics are
+evidence-review aids only: they do not measure precision, recall, or ground-truth accuracy unless a
+separate labeled validation set is introduced, and they do not infer intent, identify targets,
+recommend engagement, or automate action.
 
 Use the **Phase 4 analyst review and historical context** dashboard panel to:
 

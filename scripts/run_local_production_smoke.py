@@ -49,6 +49,20 @@ class RtspPreflightItem:
     issues: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class RtspHealthChecklistItem:
+    index: int
+    source_id: str
+    name: str
+    status: str
+    health_status: str
+    diagnostic_state: str
+    diagnostic_summary: str
+    operator_next_step: str
+    action_required: bool
+    latest_frame_present: bool
+
+
 def redact(value: str | None) -> str:
     if not value:
         return "<unset>"
@@ -335,6 +349,7 @@ def run_rtsp_runtime_smoke(base_url: str, *, api_token: str, env: dict[str, str]
             f"running_count={health.get('running_count')!r} healthy_count={health.get('healthy_count')!r} "
             f"stale_count={health.get('stale_count')!r} error_count={health.get('error_count')!r}"
         )
+        print_rtsp_health_checklist(health)
         print_rtsp_health_guidance(health)
 
         for source_id in source_ids:
@@ -381,6 +396,74 @@ def print_rtsp_health_guidance(health: dict[str, Any]) -> None:
         print("NEXT: stale feeds need latest-frame troubleshooting before field-readiness sign-off.")
     if error_count:
         print("NEXT: errored feeds need last_error and capture-log review before analyst validation.")
+
+
+def print_rtsp_health_checklist(health: dict[str, Any]) -> None:
+    items = _rtsp_health_checklist_items(health)
+    if not items:
+        print("NEXT: RTSP health checklist has no per-source entries to review.")
+        return
+
+    action_required_count = sum(1 for item in items if item.action_required)
+    latest_frame_count = sum(1 for item in items if item.latest_frame_present)
+    print(
+        "RTSP health checklist: "
+        f"source_count={len(items)!r} latest_frame_count={latest_frame_count!r} "
+        f"action_required_count={action_required_count!r}"
+    )
+    for item in items:
+        result = _health_checklist_result(item)
+        label = item.name or item.source_id or f"Source {item.index}"
+        print(
+            f"{result}: RTSP source {item.index} ({label}) "
+            f"status={item.status!r} health={item.health_status!r} "
+            f"diagnostic={item.diagnostic_state!r} latest_frame_present={item.latest_frame_present!r}"
+        )
+        if item.diagnostic_summary:
+            print(f"INFO: RTSP source {item.index} diagnostic summary: {item.diagnostic_summary}")
+        if item.action_required and item.operator_next_step:
+            print(f"NEXT: RTSP source {item.index}: {item.operator_next_step}")
+
+
+def _rtsp_health_checklist_items(health: dict[str, Any]) -> list[RtspHealthChecklistItem]:
+    raw_items = health.get("items") or []
+    if not isinstance(raw_items, list):
+        return []
+
+    items: list[RtspHealthChecklistItem] = []
+    for index, raw_item in enumerate(raw_items, start=1):
+        if not isinstance(raw_item, dict):
+            continue
+        diagnostic = raw_item.get("health_diagnostic") or {}
+        if not isinstance(diagnostic, dict):
+            diagnostic = {}
+        items.append(
+            RtspHealthChecklistItem(
+                index=index,
+                source_id=_safe_string(raw_item.get("id")),
+                name=_safe_string(raw_item.get("name")),
+                status=_safe_string(raw_item.get("status")),
+                health_status=_safe_string(raw_item.get("health_status")),
+                diagnostic_state=_safe_string(diagnostic.get("state")),
+                diagnostic_summary=_safe_string(diagnostic.get("summary")),
+                operator_next_step=_safe_string(diagnostic.get("operator_next_step")),
+                action_required=bool(diagnostic.get("action_required")),
+                latest_frame_present=raw_item.get("latest_frame_at") is not None,
+            )
+        )
+    return items
+
+
+def _safe_string(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _health_checklist_result(item: RtspHealthChecklistItem) -> str:
+    if item.health_status == "healthy" and item.latest_frame_present and not item.action_required:
+        return "PASS"
+    if item.health_status in {"error", "stale"} or item.action_required:
+        return "FAIL"
+    return "WAIT"
 
 
 def run_browser_smoke(root: Path, env: dict[str, str]) -> None:

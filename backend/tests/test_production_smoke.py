@@ -150,7 +150,30 @@ def test_rtsp_runtime_smoke_uses_redacted_counts_without_printing_urls(monkeypat
         if url.endswith("/api/video-sources/multi-feed/start"):
             return {"requested_count": 1, "affected_count": 1}
         if url.endswith("/api/video-sources/multi-feed/health"):
-            return {"running_count": 1, "healthy_count": 0, "stale_count": 1, "error_count": 0}
+            return {
+                "running_count": 1,
+                "healthy_count": 0,
+                "stale_count": 1,
+                "pending_count": 0,
+                "error_count": 0,
+                "items": [
+                    {
+                        "id": "source-1",
+                        "name": "Drone Alpha",
+                        "uri": "rtsp://user:secret@example.invalid/live?token=sensitive-token",
+                        "status": "running",
+                        "last_error": "sensitive-token sensitive-fragment",
+                        "health_status": "stale",
+                        "latest_frame_at": "2026-01-01T00:00:00Z",
+                        "health_diagnostic": {
+                            "state": "stale",
+                            "summary": "Stale latest frame",
+                            "operator_next_step": "Confirm capture worker and private stream reachability.",
+                            "action_required": True,
+                        },
+                    }
+                ],
+            }
         if url.endswith("/api/video-sources/source-1/frames/latest"):
             return {"frame_index": 7}
         if url.endswith("/api/video-sources/multi-feed/stop"):
@@ -162,14 +185,18 @@ def test_rtsp_runtime_smoke_uses_redacted_counts_without_printing_urls(monkeypat
     smoke.run_rtsp_runtime_smoke(
         "http://localhost:8080",
         api_token="a" * 32,
-        env={"RTSP_SOURCES_JSON": "rtsp://example.invalid/private-token"},
+        env={"RTSP_SOURCES_JSON": "rtsp://example.invalid/sensitive-token"},
     )
 
     output = capsys.readouterr().out
     assert "valid_count=1" in output
+    assert "RTSP health checklist" in output
+    assert "Drone Alpha" in output
     assert "frame_index=7" in output
     assert "stale feeds need latest-frame troubleshooting" in output
-    assert "private-token" not in output
+    assert "example.invalid" not in output
+    assert "sensitive-token" not in output
+    assert "sensitive-fragment" not in output
     assert calls == [
         ("GET", "http://localhost:8080/api/runtime/rtsp-sources/preview"),
         ("POST", "http://localhost:8080/api/runtime/rtsp-sources/import"),
@@ -178,3 +205,54 @@ def test_rtsp_runtime_smoke_uses_redacted_counts_without_printing_urls(monkeypat
         ("GET", "http://localhost:8080/api/video-sources/source-1/frames/latest"),
         ("POST", "http://localhost:8080/api/video-sources/multi-feed/stop"),
     ]
+
+
+def test_rtsp_health_checklist_reports_operator_actions_without_sensitive_fields(capsys) -> None:
+    smoke = load_smoke_module()
+
+    smoke.print_rtsp_health_checklist(
+        {
+            "items": [
+                {
+                    "id": "source-ready",
+                    "name": "Ready Feed",
+                    "uri": "rtsp://user:secret@example.test/ready?token=private",
+                    "status": "running",
+                    "health_status": "healthy",
+                    "latest_frame_at": "2026-01-01T00:00:00Z",
+                    "health_diagnostic": {
+                        "state": "ready",
+                        "summary": "Latest-frame evidence current",
+                        "operator_next_step": "Continue analyst review.",
+                        "action_required": False,
+                    },
+                },
+                {
+                    "id": "source-pending",
+                    "name": "Pending Feed",
+                    "uri": "rtsp://example.test/pending?token=sensitive-token",
+                    "status": "running",
+                    "health_status": "pending",
+                    "latest_frame_at": None,
+                    "last_error": "sensitive-fragment",
+                    "health_diagnostic": {
+                        "state": "warming_up",
+                        "summary": "Stream warming up",
+                        "operator_next_step": "Wait one refresh cycle, then check processing jobs.",
+                        "action_required": True,
+                    },
+                },
+            ]
+        }
+    )
+
+    output = capsys.readouterr().out
+    assert "PASS: RTSP source 1" in output
+    assert "FAIL: RTSP source 2" in output
+    assert "latest_frame_count=1" in output
+    assert "action_required_count=1" in output
+    assert "Wait one refresh cycle" in output
+    assert "rtsp://" not in output
+    assert "secret" not in output
+    assert "sensitive-token" not in output
+    assert "sensitive-fragment" not in output

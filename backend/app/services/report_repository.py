@@ -97,7 +97,7 @@ def _build_evidence(
                     f"{_format_category(observation.category)} at "
                     f"{observation.timestamp_seconds:.2f}s"
                 ),
-                reference=observation.evidence_uri,
+                reference=f"observation:{observation.id}",
             )
         )
     for record in records:
@@ -106,7 +106,7 @@ def _build_evidence(
                 kind="historical_record",
                 id=record.id,
                 label=record.title,
-                reference=record.source_reference,
+                reference=f"historical_record:{record.id}",
             )
         )
     for annotation in annotations:

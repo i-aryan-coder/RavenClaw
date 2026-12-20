@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import cv2
@@ -17,6 +18,7 @@ from app.api.video_sources import router as video_sources_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
+from app.models import HistoricalRecord, VideoSource, VisualObservation
 from app.services import baseline_detector, frame_extractor, yolo_detector
 
 
@@ -84,6 +86,33 @@ def create_observation(client: TestClient, tmp_path: Path) -> dict[str, object]:
     )
     observations_response = client.get(f"/api/video-sources/{source_id}/detections/observations")
     return observations_response.json()["items"][0]
+
+
+def seed_private_report_references(
+    client: TestClient, source_id: str, observation_id: str, record_id: str
+) -> dict[str, str]:
+    private_values = {
+        "source_uri": "rtsp://report:super-secret@camera.local/private-feed",
+        "observation_evidence_uri": "C:\\private\\maven\\frames\\report-frame.jpg",
+        "historical_source_reference": "\\\\secure-share\\maven\\reports\\record.json",
+    }
+    override = client.app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+    try:
+        source = db.get(VideoSource, source_id)
+        observation = db.get(VisualObservation, observation_id)
+        record = db.get(HistoricalRecord, record_id)
+        assert source is not None
+        assert observation is not None
+        assert record is not None
+        source.uri = private_values["source_uri"]
+        observation.evidence_uri = private_values["observation_evidence_uri"]
+        record.source_reference = private_values["historical_source_reference"]
+        db.commit()
+    finally:
+        db.close()
+    return private_values
 
 
 def test_observation_verification_and_annotation(client: TestClient, tmp_path: Path) -> None:
@@ -176,6 +205,9 @@ def test_report_generation_is_evidence_grounded(client: TestClient, tmp_path: Pa
             "source_reference": "academic-fixture",
         },
     )
+    private_values = seed_private_report_references(
+        client, source_id, observation_id, record_response.json()["id"]
+    )
 
     report_response = client.post(
         "/api/reports/generate",
@@ -189,12 +221,20 @@ def test_report_generation_is_evidence_grounded(client: TestClient, tmp_path: Pa
 
     assert report_response.status_code == 201
     report = report_response.json()
+    report_text = json.dumps(report)
+    for raw_value in private_values.values():
+        assert raw_value not in report_text
     evidence_ids = {item["id"] for item in report["evidence"]}
+    evidence_by_id = {item["id"]: item for item in report["evidence"]}
     assert report["observation_count"] == 1
     assert report["verified_observation_count"] == 1
     assert report["historical_record_count"] == 1
     assert observation_id in evidence_ids
     assert annotation_response.json()["id"] in evidence_ids
     assert record_response.json()["id"] in evidence_ids
+    assert evidence_by_id[observation_id]["reference"] == f"observation:{observation_id}"
+    assert evidence_by_id[record_response.json()["id"]]["reference"] == (
+        f"historical_record:{record_response.json()['id']}"
+    )
     assert "do not prove intent" in report["historical_context"]
     assert "human analyst review" in report["uncertainty_notes"]

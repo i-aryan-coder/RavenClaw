@@ -24,7 +24,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.models import HistoricalRecord, VideoFrame, VideoSource, VisualObservation
-from app.schemas import MovementEventCreate
+from app.schemas import AgentDraftGenerate, MovementEventCreate
 from app.services import baseline_detector, frame_extractor, yolo_detector
 from app.services.agent_context_builder import build_agent_evidence_packet
 from app.services.alert_repository import create_movement_alert
@@ -191,7 +191,7 @@ def add_temporal_agent_evidence(
         db.close()
 
 
-def seed_private_operator_references(
+def seed_private_evidence_references(
     client: TestClient, fixture: dict[str, object]
 ) -> dict[str, str]:
     private_values = {
@@ -218,8 +218,42 @@ def seed_private_operator_references(
     return private_values
 
 
+def test_agent_evidence_packet_redacts_private_prompt_references(
+    client: TestClient, tmp_path: Path
+) -> None:
+    fixture = create_agent_fixture(client, tmp_path)
+    private_values = seed_private_evidence_references(client, fixture)
+    override = client.app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+    try:
+        source = db.get(VideoSource, fixture["source_id"])
+        assert source is not None
+        packet = build_agent_evidence_packet(
+            db,
+            source,
+            AgentDraftGenerate(source_id=fixture["source_id"], include_unverified=False),
+        )
+    finally:
+        db.close()
+
+    packet_text = packet.model_dump_json()
+    for raw_value in private_values.values():
+        assert raw_value not in packet_text
+    evidence_by_id = {item.id: item for item in packet.evidence}
+    assert packet.source.uri == f"source:{fixture['source_id']}"
+    assert evidence_by_id[fixture["source_id"]].reference == f"source:{fixture['source_id']}"
+    assert evidence_by_id[fixture["observation_id"]].reference == (
+        f"observation:{fixture['observation_id']}"
+    )
+    assert evidence_by_id[fixture["record_id"]].reference == (
+        f"historical_record:{fixture['record_id']}"
+    )
+
+
 def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -> None:
     fixture = create_agent_fixture(client, tmp_path)
+    private_values = seed_private_evidence_references(client, fixture)
 
     draft_response = client.post(
         "/api/agent/drafts",
@@ -232,7 +266,11 @@ def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -
 
     assert draft_response.status_code == 201
     draft = draft_response.json()
+    draft_text = json.dumps(draft)
+    for raw_value in private_values.values():
+        assert raw_value not in draft_text
     evidence_ids = {item["id"] for item in draft["evidence"]}
+    evidence_by_id = {item["id"]: item for item in draft["evidence"]}
     cited_ids = {item_id for citation in draft["citations"] for item_id in citation["evidence_ids"]}
     assert draft["status"] == "draft"
     assert draft["review_status"] == "pending"
@@ -240,6 +278,13 @@ def test_agent_draft_generation_and_review(client: TestClient, tmp_path: Path) -
     assert fixture["annotation_id"] in evidence_ids
     assert fixture["record_id"] in evidence_ids
     assert fixture["report_id"] in evidence_ids
+    assert evidence_by_id[fixture["source_id"]]["reference"] == f"source:{fixture['source_id']}"
+    assert evidence_by_id[fixture["observation_id"]]["reference"] == (
+        f"observation:{fixture['observation_id']}"
+    )
+    assert evidence_by_id[fixture["record_id"]]["reference"] == (
+        f"historical_record:{fixture['record_id']}"
+    )
     assert cited_ids <= evidence_ids
 
     review_response = client.patch(
@@ -377,7 +422,7 @@ def test_operator_assistant_redacts_private_references_from_temporal_evidence(
 ) -> None:
     fixture = create_agent_fixture(client, tmp_path)
     temporal = add_temporal_agent_evidence(client, fixture)
-    private_values = seed_private_operator_references(client, fixture)
+    private_values = seed_private_evidence_references(client, fixture)
 
     response = client.post(
         "/api/operator/query",
@@ -815,7 +860,7 @@ def test_operator_assistant_local_backend_prompt_redacts_private_references(
 ) -> None:
     fixture = create_agent_fixture(client, tmp_path)
     add_temporal_agent_evidence(client, fixture)
-    private_values = seed_private_operator_references(client, fixture)
+    private_values = seed_private_evidence_references(client, fixture)
     monkeypatch.setattr(settings, "operator_assistant_backend", "ollama")
     monkeypatch.setattr(settings, "operator_assistant_local_model_name", "local-model")
     monkeypatch.setattr(settings, "operator_assistant_local_model_url", "http://localhost:11434")

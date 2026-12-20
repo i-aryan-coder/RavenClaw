@@ -10,7 +10,7 @@ from app.models import (
     VideoSource,
     VisualObservation,
 )
-from app.schemas import AgentDraftGenerate, AgentEvidenceItem, AgentEvidencePacket
+from app.schemas import AgentDraftGenerate, AgentEvidenceItem, AgentEvidencePacket, VideoSourceRead
 from app.services.video_repository import get_latest_video_frame, source_to_schema
 
 FORBIDDEN_OUTPUTS = [
@@ -42,7 +42,7 @@ def build_agent_evidence_packet(
                 f"Source type {source.source_type}; status {source.status}; "
                 f"{source.extracted_frame_count} extracted frame(s)."
             ),
-            reference=source.uri,
+            reference=f"source:{source.id}",
         )
     ]
     evidence.extend(_observation_evidence(observations))
@@ -68,13 +68,18 @@ def build_agent_evidence_packet(
         )
 
     return AgentEvidencePacket(
-        source=source_to_schema(source, get_latest_video_frame(db, source.id)),
+        source=_safe_source_schema(source, db),
         evidence=evidence,
         constraints={
             "allowed_categories": ALLOWED_CATEGORIES,
             "forbidden_outputs": FORBIDDEN_OUTPUTS,
         },
     )
+
+
+def _safe_source_schema(source: VideoSource, db: Session) -> VideoSourceRead:
+    source_schema = source_to_schema(source, get_latest_video_frame(db, source.id))
+    return source_schema.model_copy(update={"uri": f"source:{source.id}"})
 
 
 def _select_observations(db: Session, payload: AgentDraftGenerate) -> list[VisualObservation]:
@@ -129,7 +134,7 @@ def _observation_evidence(observations: list[VisualObservation]) -> list[AgentEv
                 f"confidence {observation.confidence:.2f}; "
                 f"verification {observation.verification_status}; frame {observation.frame_index}."
             ),
-            reference=observation.evidence_uri,
+            reference=f"observation:{observation.id}",
         )
         for observation in observations
     ]
@@ -145,7 +150,7 @@ def _historical_record_evidence(records: list[HistoricalRecord]) -> list[AgentEv
                 f"Category {record.category}; confidence {record.confidence:.2f}; "
                 f"verification {record.verification_status}. {record.description}"
             ),
-            reference=record.source_reference,
+            reference=f"historical_record:{record.id}",
         )
         for record in records
     ]

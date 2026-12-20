@@ -8,6 +8,7 @@ from app.schemas import (
     MovementEventActionResponse,
     MovementCandidateGenerationRequest,
     MovementCandidateGenerationResponse,
+    MovementEventEvidenceContextResponse,
     MovementEventCreate,
     MovementEventListResponse,
     MovementEventRead,
@@ -21,6 +22,8 @@ from app.services.tracking_repository import (
     generate_movement_candidates,
     get_source_movement_event,
     get_source_observation,
+    list_movement_event_alerts,
+    list_movement_event_historical_records,
     list_movement_events,
     list_tracked_objects,
     movement_event_to_schema,
@@ -28,6 +31,7 @@ from app.services.tracking_repository import (
     review_movement_event,
 )
 from app.services.video_repository import get_video_source
+from app.services.alert_repository import alert_to_schema
 
 router = APIRouter(prefix="/video-sources/{source_id}/tracking", tags=["tracking"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -142,6 +146,32 @@ def get_movement_event_detail(source_id: str, event_id: str, db: DbSession) -> M
             status_code=status.HTTP_404_NOT_FOUND, detail="Movement event not found."
         )
     return movement_event_to_schema(event)
+
+
+@router.get(
+    "/events/{event_id}/evidence-context",
+    response_model=MovementEventEvidenceContextResponse,
+)
+def get_movement_event_evidence_context(
+    source_id: str, event_id: str, db: DbSession
+) -> MovementEventEvidenceContextResponse:
+    if get_video_source(db, source_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video source not found.")
+    event = get_source_movement_event(db, source_id, event_id)
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Movement event not found."
+        )
+    return MovementEventEvidenceContextResponse(
+        event=movement_event_to_schema(event),
+        start_observation=event.start_observation,
+        end_observation=event.end_observation,
+        historical_records=list_movement_event_historical_records(db, event),
+        linked_alerts=[
+            alert_to_schema(alert)
+            for alert in list_movement_event_alerts(db, source_id, event_id)
+        ],
+    )
 
 
 @router.patch("/events/{event_id}/review", response_model=MovementEventActionResponse)

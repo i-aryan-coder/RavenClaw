@@ -14,11 +14,13 @@ from app.db.session import get_db
 from app.models import (
     AuditEvent,
     DetectionRun,
+    HistoricalRecord,
     MovementEvent,
     VideoFrame,
     VideoSource,
     VisualObservation,
 )
+from app.services.alert_repository import create_movement_alert
 
 
 @pytest.fixture()
@@ -332,6 +334,90 @@ def test_review_patch_updates_status_and_records_audit(client: TestClient) -> No
             "analyst_name": "Analyst",
             "note": "Confirmed as temporal evidence for review.",
         }
+
+
+def test_movement_event_evidence_context_returns_structured_review_evidence(
+    client: TestClient,
+) -> None:
+    data = seed_observations(client)
+    source_id = str(data["source_id"])
+    event_id = create_event(client, data)["id"]
+
+    testing_session = client.app.state.testing_session
+    with testing_session() as db:
+        event = db.get(MovementEvent, event_id)
+        assert event is not None
+        assert event.start_observation is not None
+        assert event.end_observation is not None
+        event.start_observation.evidence_uri = "C:\\private\\maven\\frames\\start.jpg"
+        event.end_observation.evidence_uri = "C:\\private\\maven\\frames\\end.jpg"
+        matching_record = HistoricalRecord(
+            title="Prior reviewed vehicle-like movement",
+            description="Synthetic local record for analyst comparison only.",
+            category="vehicle_like",
+            confidence=0.91,
+            verification_status="verified",
+            source_reference="rtsp://token-user:secret@camera.local/private-feed",
+        )
+        unrelated_record = HistoricalRecord(
+            title="Prior unrelated person-like movement",
+            description="Different explicit category should not match this event.",
+            category="person_like",
+            confidence=0.99,
+            verification_status="verified",
+        )
+        db.add_all([matching_record, unrelated_record])
+        db.flush()
+        alert = create_movement_alert(
+            db,
+            event,
+            severity="medium",
+            analyst_name="Reviewer",
+            note="Review this temporal evidence.",
+        )
+        alert_id = alert.id
+        matching_record_id = matching_record.id
+
+    response = client.get(
+        f"/api/video-sources/{source_id}/tracking/events/{event_id}/evidence-context"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["event"]["id"] == event_id
+    assert body["start_observation"]["id"] == data["start_observation_id"]
+    assert body["end_observation"]["id"] == data["end_observation_id"]
+    assert "evidence_uri" not in body["start_observation"]
+    assert "evidence_uri" not in body["end_observation"]
+    assert [record["id"] for record in body["historical_records"]] == [matching_record_id]
+    assert "source_reference" not in body["historical_records"][0]
+    assert [alert["id"] for alert in body["linked_alerts"]] == [alert_id]
+    assert body["linked_alerts"][0]["evidence_resource_type"] == "movement_event"
+    assert body["linked_alerts"][0]["evidence_resource_id"] == event_id
+    assert "human analyst review only" in body["safety_boundary"]
+    response_text = json.dumps(body)
+    for private_value in [
+        "C:\\private\\maven\\frames\\start.jpg",
+        "C:\\private\\maven\\frames\\end.jpg",
+        "rtsp://token-user:secret@camera.local/private-feed",
+    ]:
+        assert private_value not in response_text
+    for disallowed in ["attack", "strike", "kill", "neutralize"]:
+        assert disallowed not in body["safety_boundary"].lower()
+
+
+def test_movement_event_evidence_context_rejects_wrong_source_event_pair(
+    client: TestClient,
+) -> None:
+    data = seed_observations(client)
+    event_id = create_event(client, data)["id"]
+
+    response = client.get(
+        f"/api/video-sources/{data['other_source_id']}/tracking/events/{event_id}/evidence-context"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Movement event not found."
 
 
 def test_mismatched_observation_source_returns_404(client: TestClient) -> None:

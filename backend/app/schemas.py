@@ -451,6 +451,54 @@ class ObservationHistoricalContextResponse(BaseModel):
     historical_records: list[HistoricalRecordRead]
 
 
+class MovementEventEvidenceObservation(BaseModel):
+    id: str
+    run_id: str
+    source_id: str
+    frame_id: str
+    frame_index: int
+    timestamp_seconds: float
+    category: ObservationCategory
+    label: str
+    confidence: float
+    bbox_x: float
+    bbox_y: float
+    bbox_width: float
+    bbox_height: float
+    verification_status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovementEventEvidenceHistoricalRecord(BaseModel):
+    id: str
+    title: str
+    description: str
+    category: ObservationCategory
+    synthetic_location: str | None
+    confidence: float
+    verification_status: VerificationStatus
+    occurred_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovementEventEvidenceContextResponse(BaseModel):
+    event: MovementEventRead
+    start_observation: MovementEventEvidenceObservation | None
+    end_observation: MovementEventEvidenceObservation | None
+    historical_records: list[MovementEventEvidenceHistoricalRecord]
+    linked_alerts: list[AnalystAlertRead]
+    safety_boundary: str = (
+        "Movement evidence context is structured local evidence for human analyst review only; "
+        "it does not infer hostile intent, identify or prioritize targets, assess weapons, "
+        "direct autonomous action, or provide engagement or operational guidance."
+    )
+
+
 class IntelligenceReportEvidence(BaseModel):
     kind: Literal["observation", "historical_record", "annotation"]
     id: str

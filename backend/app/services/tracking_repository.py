@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import MovementEvent, TrackedObject, VisualObservation, utc_now
+from app.models import AnalystAlert, HistoricalRecord, MovementEvent, TrackedObject, VisualObservation, utc_now
 from app.schemas import MovementEventCreate, MovementEventRead
 from app.services.audit_repository import record_audit_event
 
@@ -261,6 +261,45 @@ def movement_event_to_schema(event: MovementEvent) -> MovementEventRead:
         created_at=event.created_at,
         reviewed_at=event.reviewed_at,
     )
+
+
+def list_movement_event_historical_records(
+    db: Session, event: MovementEvent, *, limit: int = 10
+) -> list[HistoricalRecord]:
+    categories = {
+        category
+        for category in (
+            event.category,
+            event.start_observation.category if event.start_observation is not None else None,
+            event.end_observation.category if event.end_observation is not None else None,
+        )
+        if category is not None
+    }
+    if not categories:
+        return []
+    statement: Select[tuple[HistoricalRecord]] = (
+        select(HistoricalRecord)
+        .where(HistoricalRecord.category.in_(sorted(categories)))
+        .order_by(HistoricalRecord.confidence.desc(), HistoricalRecord.created_at.desc())
+        .limit(limit)
+    )
+    return list(db.scalars(statement).all())
+
+
+def list_movement_event_alerts(
+    db: Session, source_id: str, event_id: str, *, limit: int = 25
+) -> list[AnalystAlert]:
+    statement: Select[tuple[AnalystAlert]] = (
+        select(AnalystAlert)
+        .where(
+            AnalystAlert.source_id == source_id,
+            AnalystAlert.evidence_resource_type == "movement_event",
+            AnalystAlert.evidence_resource_id == event_id,
+        )
+        .order_by(AnalystAlert.created_at.desc())
+        .limit(limit)
+    )
+    return list(db.scalars(statement).all())
 
 
 def observations_are_time_ordered(

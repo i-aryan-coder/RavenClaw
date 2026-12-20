@@ -247,6 +247,19 @@ export interface MovementCandidateGenerationResponse {
   safety_boundary: string;
 }
 
+export type MovementEvidenceObservation = Omit<VisualObservation, "evidence_uri">;
+
+export type MovementEvidenceHistoricalRecord = Omit<HistoricalRecord, "source_reference">;
+
+export interface MovementEventEvidenceContext {
+  event: MovementEvent;
+  start_observation: MovementEvidenceObservation | null;
+  end_observation: MovementEvidenceObservation | null;
+  historical_records: MovementEvidenceHistoricalRecord[];
+  linked_alerts: AnalystAlert[];
+  safety_boundary: string;
+}
+
 export interface AnalystAlert {
   id: string;
   source_id: string;
@@ -620,6 +633,15 @@ export async function reviewMovementEvent(
     },
   );
   return response.event;
+}
+
+export async function getMovementEventEvidenceContext(
+  sourceId: string,
+  eventId: string,
+): Promise<MovementEventEvidenceContext> {
+  return request<MovementEventEvidenceContext>(
+    `/api/video-sources/${sourceId}/tracking/events/${eventId}/evidence-context`,
+  );
 }
 
 export async function listAnalystAlerts(sourceId?: string, status?: AlertStatus): Promise<AnalystAlert[]> {

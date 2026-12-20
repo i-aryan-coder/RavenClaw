@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   generateMovementCandidates,
+  getMovementEventEvidenceContext,
   listMovementEvents,
   reviewMovementEvent,
+  type MovementEvidenceObservation,
+  type MovementEventEvidenceContext,
   type MovementEvent,
   type VerificationStatus,
   type VideoSource,
@@ -27,12 +30,22 @@ function formatOptionalNumber(value: number | null, digits = 2): string {
   return value === null ? "Unavailable" : value.toFixed(digits);
 }
 
+function formatObservationSummary(observation: MovementEvidenceObservation | null): string {
+  if (!observation) {
+    return "Observation unavailable";
+  }
+  return `${formatLabel(observation.category)} at ${observation.timestamp_seconds.toFixed(2)}s · ${Math.round(
+    observation.confidence * 100,
+  )}% confidence · ${formatLabel(observation.verification_status)}`;
+}
+
 export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [lookbackMinutes, setLookbackMinutes] = useState(30);
   const [events, setEvents] = useState<MovementEvent[]>([]);
   const [safetyBoundary, setSafetyBoundary] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [contexts, setContexts] = useState<Record<string, MovementEventEvidenceContext>>({});
   const [message, setMessage] = useState<string | null>(null);
 
   const sourceOptions = useMemo(
@@ -64,8 +77,8 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
       const response = await listMovementEvents(selectedSourceId, lookbackMinutes);
       setEvents(response.items);
       setSafetyBoundary(response.safety_boundary);
-    } catch (unknownError) {
-      setMessage(unknownError instanceof Error ? unknownError.message : "Unable to load movement events.");
+    } catch {
+      setMessage("Unable to load movement events. Review local logs for details.");
     }
   }
 
@@ -77,6 +90,19 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
     setNotes((current) => ({ ...current, [eventId]: "" }));
     setMessage("Movement candidate review updated.");
     await refreshEvents();
+  }
+
+  async function handleEvidenceContext(eventId: string) {
+    if (!selectedSourceId) {
+      return;
+    }
+    setMessage(null);
+    try {
+      const context = await getMovementEventEvidenceContext(selectedSourceId, eventId);
+      setContexts((current) => ({ ...current, [eventId]: context }));
+    } catch {
+      setMessage("Unable to load evidence context. Review local logs for details.");
+    }
   }
 
   async function handleGenerateCandidates() {
@@ -91,12 +117,8 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
         `Generated ${response.created_count} new movement candidate${response.created_count === 1 ? "" : "s"}; reused ${response.reused_count} existing pair${response.reused_count === 1 ? "" : "s"}.`,
       );
       setSafetyBoundary(response.safety_boundary);
-    } catch (unknownError) {
-      setMessage(
-        unknownError instanceof Error
-          ? unknownError.message
-          : "Unable to generate movement candidates.",
-      );
+    } catch {
+      setMessage("Unable to generate movement candidates. Review local logs for details.");
     }
   }
 
@@ -204,10 +226,56 @@ export function MovementEventsPanel({ sources }: MovementEventsPanelProps) {
                   Mark {formatLabel(status)}
                 </button>
               ))}
+              <button type="button" onClick={() => void handleEvidenceContext(event.id)}>
+                Review evidence context
+              </button>
             </div>
+            {contexts[event.id] ? <MovementEvidenceContextCard context={contexts[event.id]} /> : null}
           </article>
         ))}
       </div>
     </div>
+  );
+}
+
+function MovementEvidenceContextCard({ context }: { context: MovementEventEvidenceContext }) {
+  return (
+    <section className="context-list" aria-label={`Evidence context for movement event ${context.event.id}`}>
+      <h4>Evidence context</h4>
+      <ul>
+        <li>
+          <strong>Start observation</strong>
+          <span>{formatObservationSummary(context.start_observation)}</span>
+        </li>
+        <li>
+          <strong>End observation</strong>
+          <span>{formatObservationSummary(context.end_observation)}</span>
+        </li>
+      </ul>
+      <h4>Matching historical records</h4>
+      <ul>
+        {context.historical_records.length === 0 ? <li>No matching records found.</li> : null}
+        {context.historical_records.map((record) => (
+          <li key={record.id}>
+            <strong>{record.title}</strong>
+            <span>
+              {formatLabel(record.category)} · {Math.round(record.confidence * 100)}% ·{" "}
+              {formatLabel(record.verification_status)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <h4>Linked analyst alerts</h4>
+      <ul>
+        {context.linked_alerts.length === 0 ? <li>No linked alerts found.</li> : null}
+        {context.linked_alerts.map((alert) => (
+          <li key={alert.id}>
+            <strong>{alert.title}</strong>
+            <span>{formatLabel(alert.status)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="review-message">{context.safety_boundary}</p>
+    </section>
   );
 }

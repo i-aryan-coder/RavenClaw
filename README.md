@@ -1,203 +1,323 @@
-# AI Drone Intelligence Academic Prototype
+# Maven / RavenClaw Drone Intelligence MVP
 
-Phase 0 establishes the local development foundation for an academic, simulated-data prototype. It does not connect to operational systems, control drones, recommend attack decisions, or automate use of force.
+Maven is a local-first drone-intelligence analyst dashboard for evidence review. It ingests safe video sources or private RTSP feeds, extracts frames, runs bounded detection/tracking workflows, stores structured evidence, supports human verification, generates review-only reports and drafts, and lets an operator ask temporal evidence questions over persisted records.
 
-## Current Phase 0 Capabilities
+This prototype is for simulated, synthetic, or public data only. It is designed for evidence-grounded analyst assistance and human review, not operational targeting or autonomous decision-making.
+
+## Current MVP Outlook
+
+The current implementation is a validated MVP for a multi-drone analyst workflow:
+
+- **3-5 RTSP feed readiness** through private runtime source preview/import and analyst-controlled multi-feed start/stop.
+- **Live feed dashboard** with source health, latest-frame state, stale/offline diagnostics, and redacted operator-facing details.
+- **24-hour local rolling evidence storage** for extracted frame files and frame metadata cleanup.
+- **Detection and tracking evidence** using safe internal categories and movement candidates.
+- **Human verification workflow** for observations, annotations, historical records, and audit trails.
+- **Temporal analyst questions** over movement candidates, alerts, observations, reports, drafts, and historical metadata.
+- **Evidence-bounded alerts** for triage and review, not operational direction.
+- **Local/private assistant path** with deterministic defaults and optional local model adapters that receive only structured evidence JSON.
+- **Privacy hardening** so assistant, report, draft, and evidence-package outputs do not expose raw RTSP URLs, source tokens, private frame paths, or raw historical source references.
+- **Safety gates** that scan for refusal-bounded wording and block operational targeting/engagement language.
+
+## System Boundary
+
+Allowed use:
+
+- reviewing stored evidence,
+- summarizing observations,
+- tracking verification status,
+- asking evidence-bounded temporal questions,
+- exporting structured audit packages,
+- running academic or local demonstration workflows.
+
+Out-of-bound use:
+
+- requests outside analyst evidence review,
+- requests for field direction or real-world action,
+- unsupported intent claims from observations,
+- exposing RTSP credentials, private paths, tokens, or raw source references.
+
+## Repository Layout
+
+```text
+backend/                 FastAPI backend, services, schemas, tests, migrations
+frontend/                React + TypeScript analyst dashboard
+infra/                   Local PostgreSQL initialization
+scripts/                 Safety, readiness, smoke, and evidence-matrix checks
+tools/                   Dataset/sample-video helper tools
+data/                    Local ignored evidence, samples, datasets, frames, weights
+docker-compose.yml       Development stack
+docker-compose.prod.yml  Production-like local stack
+```
+
+## Main Components
+
+### Backend API
+
+The backend is a FastAPI service in `backend/app`.
+
+Important API modules:
+
+- `api/video_sources.py` - source registration, frame extraction, latest frames, multi-feed operations, and source health.
+- `api/runtime.py` - private RTSP runtime preview/import from `RTSP_SOURCES_JSON`.
+- `api/detections.py` - detector execution and detector evaluation reports.
+- `api/analysis.py` - observation verification, analyst annotations, and historical records.
+- `api/tracking.py` - tracked objects and movement-candidate evidence.
+- `api/alerts.py` - analyst alert creation, acknowledgement, resolution, and filtering.
+- `api/reports.py` - evidence-grounded report generation and retrieval.
+- `api/agent.py` - AI draft generation and analyst review of drafts.
+- `api/operator.py` - operator question answering and evidence-package export.
+- `api/audit.py` - audit-event retrieval.
+- `api/metrics.py` - readiness and evaluation metrics.
+- `api/jobs.py` - processing-job status and filtering.
+- `api/maintenance.py` - protected retention cleanup.
+- `api/health.py` - liveness/readiness/health endpoints.
+
+### Backend Services
+
+Important service modules:
+
+- `video_repository.py` - video source persistence and source response shaping.
+- `frame_extractor.py` - file/RTSP frame capture and frame metadata persistence.
+- `retention_cleanup.py` and `retention_worker.py` - rolling frame retention and cleanup jobs.
+- `baseline_detector.py` - deterministic safe baseline detector.
+- `yolo_detector.py` - optional local YOLO detector adapter.
+- `detection_repository.py` - detection-run and visual-observation persistence.
+- `tracking_repository.py` - tracked-object and movement-event persistence.
+- `analysis_repository.py` - analyst verification, annotations, and historical records.
+- `alert_repository.py` - evidence-linked analyst alerts.
+- `report_repository.py` and `report_safety.py` - deterministic evidence-grounded reports and safety checks.
+- `agent_context_builder.py`, `intelligence_agent.py`, and `llm_client.py` - bounded AI draft packets and model-provider integration.
+- `operator_assistant.py` and `operator_policy.py` - operator query answering, refusals, local model guardrails, and evidence-package exports.
+- `audit_repository.py` - auditable event persistence.
+- `metrics_service.py` - readiness and evaluation summaries.
+- `job_repository.py` - processing-job tracking.
+- `rtsp_runtime_config.py` - private RTSP runtime source validation and redaction.
+
+### Database and Persistence
+
+The application uses PostgreSQL with the pgvector/PostGIS-ready image in Docker. SQLAlchemy models live in `backend/app/models.py`; API contracts live in `backend/app/schemas.py`; migrations live in `backend/alembic/versions`.
+
+Persisted evidence includes video sources, video frames, detection runs, visual observations, analyst annotations, historical records, tracked objects, movement events, analyst alerts, intelligence reports, AI draft reports, operator interactions, audit events, and processing jobs.
+
+Frame files and local datasets are stored under ignored `data/` paths and should not be committed.
+
+### Frontend Dashboard
+
+The frontend is a React + TypeScript dashboard in `frontend/src`.
+
+Major panels:
+
+- `LiveFeedGrid.tsx` - live/latest-frame grid.
+- `SourceRegistrationForm.tsx` and `VideoSourceTable.tsx` - source registration, source state, frame extraction, and health.
+- `RtspRuntimePanel.tsx` - private RTSP source preview/import.
+- `DetectionSummaryPanel.tsx` and `DetectorEvaluationPanel.tsx` - detector runs and detector-quality summaries.
+- `AnalystReviewPanel.tsx` - verification, annotations, and historical context.
+- `MovementEventsPanel.tsx` - movement-candidate review.
+- `AnalystAlertsPanel.tsx` - alert triage and resolution.
+- `ReportPanel.tsx` - evidence-grounded reports.
+- `AgentDraftPanel.tsx` - AI draft generation/review.
+- `OperatorAssistantPanel.tsx` - evidence-bounded operator questions and temporal presets.
+- `AuditTrailPanel.tsx` - audit history and evidence-package export.
+- `SystemMetricsPanel.tsx` - readiness and evaluation metrics.
+- `ProcessingJobsPanel.tsx` - job state and workflow progress.
+
+### Infrastructure
+
+- `docker-compose.yml` runs the development stack: PostgreSQL, Redis, backend, and Vite frontend.
+- `docker-compose.prod.yml` runs a production-like local stack: PostgreSQL, Redis, backend runtime image, Nginx-served frontend, migration profile, and retention-worker profile.
+- `infra/postgres/init.sql` initializes PostgreSQL extensions.
+- `backend/.env.example`, `backend/.env.production.example`, and `frontend/.env.example` document runtime configuration.
+
+## Phase History
+
+### Phase 0 - Local foundation
 
 - FastAPI backend skeleton.
 - PostgreSQL service with PostGIS and pgvector-ready image.
 - Redis service for later async processing.
 - React + TypeScript dashboard shell.
 - Backend health endpoint.
-- Frontend health check against the backend.
+- Frontend health check against backend.
 - Docker Compose local development stack.
 
-## Phase 1 Capabilities
+### Phase 1 - Video source and frame extraction
 
-- Register local simulated/public video files as video sources.
+- Register local simulated/public video files as sources.
 - Start and stop frame extraction.
-- Persist video source metadata and extracted frame metadata.
+- Persist video-source metadata and extracted frame metadata.
 - Store extracted JPEG frames under `data/frames`.
-- View source status and frame counts in the dashboard.
-- Use `data/source_catalog.json` plus `tools/download_sample_videos.py` for safe academic sample footage.
+- Display source status and frame counts in the dashboard.
+- Use `data/source_catalog.json` and `tools/download_sample_videos.py` for safe academic sample footage.
 
-## Phase 2 Capabilities
+### Phase 2 - Baseline detection and observations
 
-- Run a safe baseline computer-vision detector over extracted frames.
+- Run a deterministic baseline computer-vision detector over extracted frames.
 - Persist detector runs and evidence-linked visual observations.
-- Map detections to non-targeting internal categories: `vehicle_like`, `person_like`, and
-  `unknown_object`.
-- Keep every detection marked `unverified` for human analyst review.
-- Display source-level visual observation summaries in the dashboard.
-- Preserve a stable service/API boundary for later YOLO or other detector backends.
-- Provide a backend detector evaluation report that summarizes run status, observation categories,
-  confidence bands, and human verification coverage without claiming ground-truth accuracy.
+- Map detections to non-targeting internal categories: `vehicle_like`, `person_like`, and `unknown_object`.
+- Keep detections `unverified` until human analyst review.
+- Display source-level visual-observation summaries.
+- Provide detector evaluation reports without claiming ground-truth accuracy.
 
-## Phase 3 Capabilities
+### Phase 3 - Dataset QA and optional YOLO integration
 
-- Clean YOLO datasets into a separate derivative dataset without modifying raw source data.
+- Inspect and clean YOLO-style datasets into ignored derivative datasets.
 - Filter malformed labels, out-of-range classes, non-normalized boxes, and zero-area boxes.
-- Select either the deterministic `baseline_cv` detector or optional `yolo` detector in the
-  dashboard.
-- Run YOLO only when an explicitly configured local model path is available.
-- Map AMAD classes into the same non-targeting internal categories used by the baseline detector.
+- Select `baseline_cv` or optional `yolo` detector in the dashboard.
+- Run YOLO only when a local model path is explicitly configured.
+- Map AMAD classes into safe internal categories.
 - Surface missing dependency/model configuration as explicit detector-run errors.
 
-## Phase 4 Capabilities
+### Phase 4 - Analyst review and historical context
 
-- Store analyst annotations linked to specific visual observations.
+- Store analyst annotations linked to visual observations.
 - Update observation verification status as `unverified`, `needs_review`, `verified`, or `rejected`.
-- Store historical intelligence records with synthetic location, source reference, timestamp,
-  confidence, and verification status.
-- Retrieve historical context by matching only explicit safe observation categories.
-- Display analyst review controls, annotation entry, historical-record entry, and evidence context in
-  the dashboard.
-- Keep historical retrieval evidence-grounded: the system returns records that match stored metadata;
-  it does not infer unsupported conclusions or recommend operational action.
+- Store historical records with synthetic location, source reference, timestamp, confidence, and verification status.
+- Retrieve historical context by matching explicit safe observation categories.
+- Display verification controls, annotations, historical records, and evidence context.
+- Keep retrieval evidence-grounded and non-operational.
 
-## Phase 5 Capabilities
+### Phase 4B - Tracking and movement evidence
 
-- Generate persisted intelligence-assistance reports from stored observations, analyst annotations,
-  and historical records.
-- Keep report generation deterministic by default with `generation_method=deterministic_v1`.
-- Separate report sections into observed facts, historical context, review flags, and uncertainty
-  notes.
-- Attach explicit evidence references for observations, historical records, and analyst annotations.
-- Allow analysts to include unverified observations only as provisional evidence.
-- Avoid unsupported intent claims, targeting recommendations, engagement decisions, or autonomous
-  operational guidance.
+- Persist tracked objects and movement candidates.
+- Link movement events to source timelines and observations.
+- Provide movement quality metadata for analyst review.
+- Keep movement evidence descriptive and subject to human verification.
 
-## Phase 6 Capabilities
+### Phase 4C - Analyst alerts
 
-- Generate optional AI-agent draft summaries from a bounded evidence packet.
-- Keep the default provider as `LLM_PROVIDER=deterministic_mock` for local testing without external
-  model calls.
-- Validate generated drafts for strict JSON structure, citations to known evidence IDs, and forbidden
-  operational wording before persistence.
+- Create evidence-linked analyst alerts from persisted movement evidence.
+- Filter open, acknowledged, and resolved alerts.
+- Record analyst acknowledgement and resolution notes.
+- Keep alerts as triage records only.
+
+### Phase 5 - Evidence-grounded reports
+
+- Generate persisted intelligence-assistance reports from observations, annotations, and historical records.
+- Use deterministic report generation by default.
+- Separate observed facts, historical context, review flags, and uncertainty notes.
+- Attach explicit evidence references.
+- Support provisional inclusion of unverified observations.
+- Avoid unsupported intent, targeting, engagement, or autonomous guidance.
+
+### Phase 6 - AI draft assistant and evidence privacy hardening
+
+- Generate optional AI-agent draft summaries from bounded evidence packets.
+- Use `LLM_PROVIDER=deterministic_mock` by default for local testing without external model calls.
+- Validate draft JSON shape, citations, and forbidden wording before persistence.
 - Persist draft status, citations, unsupported claims, source evidence, and analyst review state.
-- Let analysts approve, reject, or request revision from the dashboard.
-- Treat every draft as a review-only aid; the system does not infer hostile intent, select targets,
-  recommend engagement, or automate operational decisions.
+- Let analysts approve, reject, or request revision.
+- Redact raw source, observation, and historical-record references from draft/report evidence surfaces.
+- Treat every draft as review-only assistance.
 
-## Phase 7 Capabilities
+### Phase 7 - Operator query assistant
 
-- Ask source-specific operator questions against the stored evidence packet.
-- Retrieve observations, historical records, reports, and AI drafts for a selected source.
-- Generate evidence-grounded answers with citations, review steps, non-kinetic response options,
-  and uncertainty notes.
-- Persist every operator interaction for audit and later review.
-- Conservatively refuse requests involving targeting, engagement, weapons, harm, or operational
-  action guidance.
-- Keep responses limited to analyst review support; every conclusion remains subject to human
-  verification.
+- Ask source-specific operator questions against stored evidence packets.
+- Retrieve observations, historical records, reports, AI drafts, movement events, and alerts for a source.
+- Generate evidence-grounded answers with citations, review steps, non-kinetic response options, and uncertainty notes.
+- Persist operator interactions for audit.
+- Refuse targeting, engagement, weapons, harm, or operational-action guidance.
 
-## Phase 8 Capabilities
+### Phase 8 - Audit trail and evidence export
 
-- Persist audit events for observation verification, analyst annotations, AI-draft reviews,
-  operator assistant answers/refusals, and evidence-package exports.
-- Export a JSON evidence package for each operator assistant interaction, including citations,
-  source evidence, recent source audit events, safety boundaries, and generation timestamp.
-- View recent audit events in the dashboard, filtered by source, action, resource type, or resource ID.
-- Enable optional API-key protection for operator and audit endpoints with `API_ACCESS_TOKEN`.
-- Capture an optional `X-Analyst-Name` request header as the audit actor; otherwise events are
-  recorded as `system`.
+- Persist audit events for verification, annotations, draft reviews, assistant answers/refusals, and evidence-package exports.
+- Export JSON evidence packages with citations, structured source evidence, recent audit events, safety boundaries, and timestamps.
+- Filter audit events by source, action, resource type, or resource ID.
+- Protect operator/audit/metrics routes with optional `API_ACCESS_TOKEN`.
+- Capture `X-Analyst-Name` as the audit actor when provided.
 
-## Phase 9 Capabilities
+### Phase 9 - Metrics and readiness
 
 - Expose protected system metrics at `GET /api/metrics/overview`.
-- Summarize source counts, extracted frames, observations, verification status, reports, AI drafts,
-  operator interactions, refusals, and audit events.
-- Group observations, source statuses, verification decisions, and operator request categories for
-  quality-assurance review.
-- Generate readiness warnings when key evaluation data is missing, such as unreviewed observations,
-  missing reports, or absent audit events.
-- Display operational-readiness and evaluation metrics in the dashboard without introducing new
-  targeting, engagement, or autonomous-action behavior.
+- Summarize source counts, frames, observations, verification status, reports, drafts, interactions, refusals, and audit events.
+- Group observations, source statuses, verification decisions, and request categories for review.
+- Generate readiness warnings for missing or incomplete evidence workflows.
+- Display readiness metrics without adding operational guidance.
 
 ## Phase 10 Capabilities
 
 - Persist processing jobs for long-running and analyst-facing workflows.
-- Track frame extraction, detection runs, report generation, AI draft generation, and operator
-  assistant queries with status, progress, timestamps, messages, and errors.
-- Expose protected job operations at `GET /api/jobs` and `GET /api/jobs/{job_id}` with optional
-  source and status filters.
-- Return job references from source-start and detection-run actions so the dashboard can correlate
-  operator actions with backend progress.
-- Display recent processing jobs in the dashboard while preserving human review, evidence grounding,
-  and non-targeting safety boundaries.
+- Track extraction, detection, report generation, draft generation, assistant queries, retention cleanup, and related operations.
+- Expose protected job operations at `GET /api/jobs` and `GET /api/jobs/{job_id}`.
+- Return job references from source and detector workflows.
+- Display recent jobs in the dashboard.
 
-## Production Smoke and Runbook Capabilities
+### Production hardening and field-readiness additions
 
-- Provide a single local production smoke runner at `scripts\run_local_production_smoke.py`.
-- Keep runtime secrets in environment variables and print only redacted secret status.
-- Run production migration, production Docker stack startup, health/readiness probes, protected metrics,
-  retention cleanup, and deterministic dashboard smoke from one documented command.
-- Support `--preflight-only` for safe host readiness checks without starting services or requiring private
-  credentials.
+- Local production smoke runner at `scripts\run_local_production_smoke.py`.
+- Secret redaction in runtime checks and smoke output.
+- Production Docker overlay with Nginx frontend, backend runtime, migration profile, and retention worker.
+- Explicit Alembic migration flow.
+- Health liveness/readiness endpoints.
+- Deterministic dashboard E2E smoke.
+- RTSP runtime preflight checks that validate shape without printing credentials.
+- Safety-boundary, field-readiness, dataset-QA, and MVP evidence-matrix scripts.
 
-## Repository Layout
-
-```text
-backend/   FastAPI service
-frontend/  React TypeScript dashboard
-infra/     Local infrastructure configuration
-```
-
-## Local Development
+## Quick Start: Development Stack
 
 Copy environment examples:
 
 ```powershell
+Set-Location F:\Maven
 Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env
 ```
 
-Start services:
+Start the development stack:
 
 ```powershell
 docker compose up --build
 ```
 
-Useful URLs:
+Open:
 
+- Frontend dashboard: http://localhost:5173
 - Backend API: http://localhost:8000
 - Backend health: http://localhost:8000/health
-- Frontend: http://localhost:5173
 
-## Production Hardening Preview
+## Quick Start: Production-Like Local Stack
 
-The default stack remains development-oriented. For a production-like academic deployment, copy
-`backend\.env.production.example` to a private environment file and set a non-wildcard
-`BACKEND_CORS_ORIGINS` plus an `API_ACCESS_TOKEN` of at least 32 characters before using
-`APP_ENV=production`.
-
-Run the production image targets with:
+Set private runtime secrets outside source control:
 
 ```powershell
+Set-Location F:\Maven
 $env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
 $env:API_ACCESS_TOKEN="replace-with-at-least-32-random-characters"
 docker compose -f docker-compose.prod.yml up --build
 ```
 
-The production overlay serves the compiled React dashboard through Nginx on http://localhost:8080,
-proxies `/api/*` and `/health*` to the backend, uses structured JSON backend logs, and exposes
-separate liveness (`/health/live`) and readiness (`/health/ready`) endpoints for orchestration.
+Open:
 
-Before a field-readiness smoke test, confirm these local-only production settings:
+- Production dashboard: http://localhost:8080
+- Liveness: http://localhost:8080/health/live
+- Readiness: http://localhost:8080/health/ready
 
-1. `APP_ENV=production` is set through `backend\.env.production.example` or an equivalent private
-   environment file.
-2. `BACKEND_CORS_ORIGINS` names the dashboard origin explicitly; do not use `*` in production.
-3. `API_ACCESS_TOKEN` is strong, private, and supplied to protected API calls as `X-API-Key`.
-4. `POSTGRES_PASSWORD` is supplied outside source control before starting `docker-compose.prod.yml`.
-5. `FRAME_OUTPUT_ROOT` and the `./data:/data` volume have enough local disk for 24 hours of sampled
-   frames and evidence metadata.
+Protected API requests require this header:
 
-### Private RTSP runtime source preview and import
+```text
+X-API-Key: <API_ACCESS_TOKEN>
+```
 
-Keep real RTSP stream URLs and tokens out of source control. Configure approved streams only through
-private runtime environment data with `RTSP_SOURCES_JSON`, using placeholder-free values in your local
-environment file or deployment secret store:
+Run production migrations explicitly before production-like upgrades:
+
+### Production database migrations
+
+```powershell
+$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
+```
+
+Run the retention worker profile for scheduled 24-hour rolling frame retention cleanup:
+
+```powershell
+docker compose -f docker-compose.prod.yml --profile retention up -d backend-retention-worker
+```
+
+Retention cleanup records a `frame_retention_cleanup` processing job and can also be triggered through the protected `api/maintenance/retention/cleanup` endpoint for runbooks or host schedulers.
+
+## RTSP Runtime Configuration
+
+Keep real RTSP stream URLs and tokens out of Git. Configure approved streams only through private runtime environment data:
 
 ```powershell
 $env:RTSP_SOURCES_JSON='[
@@ -207,28 +327,19 @@ $env:RTSP_SOURCES_JSON='[
 ]'
 ```
 
-Preview the configured source list without writing database records or exposing credentials:
+Preview source shape without writing records or exposing credentials:
 
 ```powershell
 curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8000/api/runtime/rtsp-sources/preview
 ```
 
-The preview endpoint validates the expected 3-5 RTSP sources, redacts URI credentials and query values,
-and returns source names plus sanitized URI structure only.
-
-After the preview is clean, import those private runtime sources into local `VideoSource` records:
+Import private runtime sources after preview is clean:
 
 ```powershell
 curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8000/api/runtime/rtsp-sources/import
 ```
 
-The import is all-or-nothing: invalid preview results are rejected without partial writes. Existing sources
-with the same name are updated, new names are created, and running sources must be stopped before their
-connection settings can be changed. Import responses redact credentials and do not start streams automatically.
-
-After import, use the dashboard **Start visible feeds** and **Stop running feeds** controls to run up to
-five visible RTSP/WebRTC sources as one analyst-controlled evidence workflow. The backend exposes the
-same bounded workflow for production smoke checks:
+Then use the dashboard **Start visible feeds** and **Stop running feeds** controls. The same bounded workflow is available through API calls:
 
 ```powershell
 curl.exe -X POST -H "Content-Type: application/json" -d '{"source_ids":["source-id-1","source-id-2","source-id-3"]}' http://localhost:8000/api/video-sources/multi-feed/start
@@ -236,125 +347,62 @@ curl.exe http://localhost:8000/api/video-sources/multi-feed/health
 curl.exe -X POST -H "Content-Type: application/json" -d '{"source_ids":["source-id-1","source-id-2","source-id-3"]}' http://localhost:8000/api/video-sources/multi-feed/stop
 ```
 
-The multi-feed workflow starts/stops capture only for source records selected by the analyst, reports
-per-source results, and summarizes frame-recency health for evidence review. It does not direct drones,
-identify targets, recommend engagement, or provide operational action guidance.
+The workflow starts and stops capture for analyst-selected records only, returns per-source results, and stays limited to evidence review.
 
-The dashboard live-feed grid and source table show redacted operator diagnostics for pending, stale,
-errored, offline, and missing latest-frame evidence. Private RTSP/WebRTC stream locations stay hidden in
-the operator UI; use the runtime preview endpoint for sanitized structure checks before import.
+## Typical Analyst Workflow
 
-### 24-hour rolling frame retention cleanup
+1. Register local sample videos or import private RTSP sources.
+2. Start frame extraction or visible feeds.
+3. Confirm latest frames and source health.
+4. Run baseline detection or optional local YOLO.
+5. Review observations and set verification status.
+6. Add analyst annotations and synthetic historical records.
+7. Review movement candidates and quality metadata.
+8. Create or triage evidence-linked alerts.
+9. Generate evidence-grounded reports.
+10. Generate optional AI drafts and approve/reject/request revision.
+11. Ask operator questions, including temporal questions such as recent movement candidates.
+12. Export evidence packages with recent source audit events and inspect the audit trail.
+13. Check readiness metrics and processing jobs.
 
-`RTSP_FRAME_RETENTION_HOURS` defaults to `24` and bounds local frame evidence stored under
-`FRAME_OUTPUT_ROOT`. RTSP extraction prunes opportunistically during capture, and production deployments
-should also run scheduled cleanup so quiet or stopped sources do not retain expired frames.
+## Temporal Operator Questions
 
-For Docker production, start the retention worker profile alongside the backend stack:
+Use the dashboard's 30-minute movement preset or call `POST /api/operator/query` with fields such as:
 
-```powershell
-docker compose -f docker-compose.prod.yml --profile retention up -d backend-retention-worker
+```json
+{
+  "source_id": "source-id",
+  "question": "What changed in the last 30 minutes?",
+  "lookback_minutes": 30,
+  "max_movement_events": 10,
+  "max_alerts": 10,
+  "alert_status": "open"
+}
 ```
 
-The worker runs `python -m app.retention_worker`, records a `frame_retention_cleanup` processing job for
-each pass, emits an audit event, and repeats every `RETENTION_CLEANUP_INTERVAL_SECONDS` seconds. The
-same cleanup is available as a protected manual endpoint for runbooks and host schedulers such as
-Windows Task Scheduler:
+Answers are bounded to structured evidence and cite stored records. The assistant refuses targeting, engagement, weapon, harm, or operational-action requests.
 
-```powershell
-curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"retention_hours":24}' http://localhost:8000/api/maintenance/retention/cleanup
+## Local Model and AI Drafting Options
+
+Defaults are deterministic and local-test friendly:
+
+- `LLM_PROVIDER=deterministic_mock` for AI drafts.
+- `OPERATOR_ASSISTANT_BACKEND=deterministic_mock` for operator answers.
+
+AI drafting can be blocked with:
+
+```text
+LLM_PROVIDER=disabled
 ```
 
-The response includes per-source removed-frame counts, deleted-file counts, missing-file counts, and the
-completed job record. Cleanup removes only expired local frame files and database frame rows for privacy
-and storage control; it does not modify analyst observations, alerts, reports, or operational conclusions.
-
-### Production database migrations
-
-Development and test startup can still create missing tables automatically for fast local iteration.
-Production startup does not rely on automatic schema creation; run Alembic migrations explicitly before
-starting or upgrading the production stack.
-
-Build the backend image and apply the current schema revision:
-
-```powershell
-$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
-docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
-```
-
-For backup/restore discipline, take a database backup and preserve the `./data` evidence volume before
-running future migrations. If a migration fails, stop the backend, restore the database and evidence
-volume from the matching backup, then rerun the migration after fixing the root cause.
-
-Full local production smoke sequence:
-
-```powershell
-$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
-$env:API_ACCESS_TOKEN="replace-with-at-least-32-random-characters"
-& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py
-```
-
-The smoke runner executes the migration service, starts the production stack with the retention worker,
-waits for liveness and readiness through the Nginx frontend on http://localhost:8080, calls protected
-metrics and retention cleanup with `X-API-Key`, then runs the deterministic Playwright dashboard smoke.
-It prints only redacted runtime secret status and never logs API tokens, database passwords, or RTSP
-source JSON.
-
-Before starting services on a shared workstation, run the preflight-only check:
-
-```powershell
-& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py --preflight-only
-```
-
-When `RTSP_SOURCES_JSON` is present, the preflight validates only the private runtime source shape:
-3-5 entries, unique names, and `rtsp://` or `rtsps://` URIs with hosts. It reports configured and valid
-source counts plus per-source checklist status, but it does not print RTSP URLs, hosts, query strings,
-tokens, or passwords. Missing `RTSP_SOURCES_JSON` remains a `NEXT` item in preflight-only mode so shared
-workstations can confirm Docker and repository readiness without camera secrets.
-
-The equivalent manual sequence remains useful for debugging individual steps:
-
-```powershell
-docker compose -f docker-compose.prod.yml --profile migration run --rm backend-migrate
-docker compose -f docker-compose.prod.yml --profile retention up --build
-curl.exe http://localhost:8080/health/live
-curl.exe http://localhost:8080/health/ready
-curl.exe -H "X-API-Key: $env:API_ACCESS_TOKEN" http://localhost:8080/api/metrics/overview
-curl.exe -X POST -H "X-API-Key: $env:API_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"retention_hours":24}' http://localhost:8080/api/maintenance/retention/cleanup
-```
-
-Run the deterministic browser smoke separately from the frontend workspace. The Playwright spec mocks
-backend API responses, so it validates dashboard production-smoke UI paths without cameras, RTSP
-feeds, or a running backend:
-
-```powershell
-Set-Location .\frontend
-npm run test:e2e
-```
-
-Then import 3-5 approved RTSP sources from private runtime configuration, use **Start visible feeds**
-to start the visible stream set, verify the dashboard source health moves from pending to healthy or
-stale, use **Stop running feeds** to stop the running set, and confirm the latest-frame grid, movement
-review quality metadata, evidence-bounded analyst alerts, audit trail, jobs panel, and readiness metrics
-all update from stored evidence. Keep RTSP credentials in private runtime configuration only; do not
-commit tokenized stream URLs. Real RTSP validation and real local-model validation remain explicit
-field-readiness blockers until configured and validated in the target deployment environment.
-
-During the full local production smoke, the RTSP runtime step previews and imports private sources,
-starts up to five imported feeds, checks aggregate source health and latest-frame endpoints, prints a
-per-source RTSP health checklist from redacted diagnostics, then sends a stop request for the started
-feed set. The checklist reports source name, status, diagnostic state, latest-frame presence, and
-operator next steps only; it does not print RTSP URLs, hosts, query strings, last-error text, or
-tokens. Treat `FAIL` checklist rows as field-validation blockers until the capture worker, processing
-jobs, and private stream reachability are reviewed outside dashboard output. If a latest frame is not
-available yet, inspect the source health response, processing jobs, and backend capture logs; do not
-copy RTSP URLs or tokens into logs, issues, commits, or analyst summaries.
+Optional operator-assistant local model adapters can use `ollama` or `llama_cpp`, but model URLs are restricted to `http://localhost`, `127.0.0.1`, or `::1`. Local model responses must return strict JSON citations to known evidence IDs. Unknown or uncited responses fail closed instead of being persisted.
 
 ## Safe Sample Videos
 
 List approved academic sample sources:
 
 ```powershell
+Set-Location F:\Maven
 & .\.venv\Scripts\python.exe tools\download_sample_videos.py --list
 ```
 
@@ -364,93 +412,17 @@ Download the default UCF aerial sample into `data/sample_videos`:
 & .\.venv\Scripts\python.exe tools\download_sample_videos.py
 ```
 
-Then register this source in the dashboard:
+Register this dashboard path after download:
 
 ```text
 sample_videos/ucf_aerial/actions1.mpg
 ```
 
-After frame extraction completes, use the dashboard **Detect** action to run the Phase 2 baseline
-detector. The baseline detector is intended for integration testing and analyst workflow validation;
-it is not a targeting or engagement system.
+After frame extraction completes, run **Detect** from the dashboard. The baseline detector is for integration testing and analyst workflow validation only.
 
-For a bounded detector-quality review, use the backend evaluation report for a source:
+## AMAD Dataset and Optional YOLO
 
-```powershell
-curl.exe http://localhost:8000/api/video-sources/source-id/detections/evaluation-report
-```
-
-The report summarizes the latest detection run, or a selected `run_id`/`detector_name`, using stored
-visual observations and analyst verification status. It includes descriptive category counts,
-confidence min/max/average, requested detector configuration, confidence bands, verification counts,
-review coverage, low-confidence counts, and recommended analyst review steps. These metrics are
-evidence-review aids only: they do not measure precision, recall, or ground-truth accuracy unless a
-separate labeled validation set is introduced, and they do not infer intent, identify targets,
-recommend engagement, or automate action.
-
-Use the **Phase 4 analyst review and historical context** dashboard panel to:
-
-1. Select a source with extracted frames.
-2. Review recent observations and confidence values.
-3. Mark observations as verified, rejected, or needing review.
-4. Add analyst notes explaining the verification decision.
-5. Add synthetic historical records for later comparison.
-6. Retrieve matching historical records for an observation.
-
-Use the **Phase 4C evidence-bounded analyst alerts** dashboard panel to create alerts from persisted
-movement events, filter open/acknowledged/resolved alerts, and record analyst acknowledgement or
-resolution notes. Alerts link back to stored movement evidence and are triage records for human review
-only; they do not infer hostile intent, recommend engagement, or provide operational direction.
-
-Use the **Phase 5 evidence-grounded reports** dashboard panel to generate a persisted report for a
-source. The report is an analyst-assistance summary only. It cites stored evidence, flags unresolved
-verification issues, and keeps uncertainty visible for human review.
-
-Use the **Phase 6 AI draft assistant** dashboard panel to generate an evidence-bounded draft. The
-default deterministic mock provider is intended for workflow validation. Configure `LLM_PROVIDER` to
-`disabled` if AI drafting should be blocked, or keep `deterministic_mock` for local demonstration and
-tests.
-
-Use the **Phase 7 operator query assistant** dashboard panel to ask evidence-review questions about a
-selected source. The assistant can summarize available evidence, cite supporting records, recommend
-review steps, and suggest non-kinetic response options such as collecting more evidence or requesting
-another analyst review. It refuses targeting, engagement, weapon, or harm-related requests.
-
-For temporal analyst questions, use the dashboard's 30-minute movement preset or send
-`lookback_minutes`, `max_movement_events`, `max_alerts`, and optional `alert_status` to
-`POST /api/operator/query`. The assistant then includes movement candidates and linked analyst alerts
-as structured evidence, bounded to the source timeline window when requested. These answers remain
-evidence triage for human review only and do not infer intent or recommend operational action.
-
-The operator assistant is deterministic by default with
-`OPERATOR_ASSISTANT_BACKEND=deterministic_mock`; this makes no model calls and uses only persisted
-source evidence, movement candidates, analyst alerts, reports, drafts, and historical metadata.
-Optional local model adapters can be
-enabled with `OPERATOR_ASSISTANT_BACKEND=ollama` or `llama_cpp`, but they are restricted to
-`http://localhost`, `127.0.0.1`, or `::1` URLs, require `OPERATOR_ASSISTANT_LOCAL_MODEL_NAME`, and
-receive only structured evidence JSON. Local model responses must return strict JSON citations to
-known evidence IDs; uncited or unknown-citation responses fail closed instead of being persisted as
-answers.
-
-Use the **Phase 8 audit trail and evidence export** dashboard panel to review verification and assistant
-audit events. Filter by source, action, resource type, or resource ID to reconstruct a specific analyst
-decision chain, such as an observation verification or evidence-package export. Each operator assistant
-result also includes an **Export evidence package** action that downloads a JSON package with citations,
-source evidence, recent source audit events, and safety boundaries for external academic review or
-reproducibility checks. Set `API_ACCESS_TOKEN` in `backend\.env` to require `X-API-Key` on protected
-operator, audit, and metrics routes.
-
-Use the **Phase 9 evaluation and readiness metrics** dashboard panel to check whether enough evidence
-has been extracted, reviewed, reported, queried, and audited for a credible academic demonstration.
-
-Use the **Phase 10 processing jobs and operations** dashboard panel to inspect recent backend work,
-filter jobs by source, and verify whether extraction, detection, reporting, AI drafting, or operator
-query workflows completed successfully or need investigation.
-
-## Licensed AMAD Dataset
-
-The AMAD dataset from `InvictusRex/Drone-Based-Reconnaissance-of-Military-Assets` is recorded in
-`data/source_catalog.json` for local academic use after license/provenance clearance.
+The AMAD dataset from `InvictusRex/Drone-Based-Reconnaissance-of-Military-Assets` is recorded in `data/source_catalog.json` for local academic use after license/provenance clearance.
 
 Recommended local location:
 
@@ -458,38 +430,13 @@ Recommended local location:
 data/external/amad/augmented-downsampled
 ```
 
-After downloading both split ZIP parts, combine and extract them locally under the ignored `data/`
-folder. The verified extracted dataset root is:
-
-```text
-data/external/amad/augmented-downsampled/extracted/Augmented Downsampled Dataset
-```
-
-Inspect YOLO image/label pairing, class distribution, and normalized bounding-box labels with:
+Inspect a YOLO dataset:
 
 ```powershell
 & .\.venv\Scripts\python.exe tools\inspect_yolo_dataset.py "data\external\amad\augmented-downsampled\extracted\Augmented Downsampled Dataset"
 ```
 
-Use `--json` when archiving QA output with an experiment run. The JSON report includes the dataset
-root, generation timestamp, split image/label pairing, valid label row counts, per-class counts,
-and conservative category rollups. AMAD classes are mapped only to `vehicle_like`, `person_like`,
-or `unknown_object`; this metadata is for evidence review and human analyst support only, with no
-targeting, engagement, weapon, or harm guidance.
-
-Current verified split counts:
-
-| Split | Images | Labels |
-| --- | ---: | ---: |
-| train | 20,625 | 20,625 |
-| val | 3,068 | 3,068 |
-| test | 1,745 | 1,745 |
-
-The initial QA pass found matching image/label files across all splits and 10 YOLO label lines with
-zero-area boxes. Treat those labels as data-quality issues to filter or fix before detector training
-or benchmark reporting.
-
-Create a cleaned derivative dataset under ignored `data/` with:
+Create a cleaned derivative dataset:
 
 ```powershell
 & .\.venv\Scripts\python.exe tools\clean_yolo_dataset.py `
@@ -498,44 +445,42 @@ Create a cleaned derivative dataset under ignored `data/` with:
   --image-mode hardlink
 ```
 
-`--image-mode hardlink` avoids duplicating image bytes on the same drive and falls back to copying
-if hardlinks are unavailable. Use `--image-mode none` for label-only QA runs.
-
-Validate the cleaned derivative with:
-
-```powershell
-& .\.venv\Scripts\python.exe tools\inspect_yolo_dataset.py "data\external\amad\augmented-downsampled\cleaned\Augmented Downsampled Dataset"
-```
-
-## Optional YOLO Detector
-
-The API and dashboard support a `yolo` detector, but it is disabled until you configure a local model
-file. This avoids implicitly downloading or using unverified weights.
+Optional YOLO detection is disabled until a local model file is configured:
 
 1. Confirm model-weight license/provenance for local academic use.
-2. Install optional YOLO runtime dependencies in the project environment if needed:
+2. Install optional YOLO dependencies only if needed:
 
    ```powershell
    & .\.venv\Scripts\python.exe -m pip install ultralytics
    ```
 
-3. Set `YOLO_MODEL_PATH` in `backend\.env` to a local `.pt` model path under ignored `data/` or
-   another approved local folder.
+3. Set `YOLO_MODEL_PATH` in `backend\.env` to a local `.pt` file under ignored `data/` or another approved local folder.
 4. Restart the backend and choose **YOLO (optional model)** in the dashboard detector selector.
 
-If `YOLO_MODEL_PATH` is missing, points to a missing file, or `ultralytics` is not installed, the
-detector run is marked `error` with a clear message. Baseline detection remains the default path.
+If `YOLO_MODEL_PATH` is missing, invalid, or `ultralytics` is unavailable, the detector run is marked `error` with a clear message. Baseline detection remains the default.
 
-Large dataset archives remain under `data/`, which is ignored by Git. Do not commit extracted
-images, labels, split archives, model weights, or derived training artifacts.
+Do not commit extracted datasets, media, model weights, labels, split archives, or derived training artifacts.
 
-## Safety Boundary
+## Smoke Tests and Validation Gates
 
-This prototype is for simulated, synthetic, or public data only. It is designed for evidence-grounded analyst assistance and human review, not operational targeting or autonomous decision-making.
+Run the preflight-only production smoke before using real streams on a shared workstation:
 
-## Compact Verification Matrix
+```powershell
+Set-Location F:\Maven
+& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py --preflight-only
+```
 
-Run these lightweight gates before merging multi-agent MVP workstreams:
+Run the full local production smoke:
+
+### Full local production smoke sequence
+
+```powershell
+$env:POSTGRES_PASSWORD="replace-with-a-strong-local-password"
+$env:API_ACCESS_TOKEN="replace-with-at-least-32-random-characters"
+& .\.venv\Scripts\python.exe scripts\run_local_production_smoke.py
+```
+
+Run compact verification gates before merging significant work:
 
 ```powershell
 & .\.venv\Scripts\python.exe scripts\check_dataset_qa.py --root .
@@ -544,12 +489,45 @@ Run these lightweight gates before merging multi-agent MVP workstreams:
 & .\.venv\Scripts\python.exe scripts\check_field_readiness.py --root .
 ```
 
-The evidence matrix requires Phase 1-10 backend, frontend, and test evidence to pass, including
-RTSP 3-5 feed readiness, 24h local retention, movement/tracked-object persistence, and the live
-multi-drone dashboard grid. Merge readiness also requires the existing backend tests and frontend
-build/lint to pass, with no committed dataset/media payloads or operational targeting guidance.
+Useful targeted test commands:
 
-The field-readiness gate is intentionally lightweight and advisory for deferred deployment items:
-database migrations are documented as a production blocker until an Alembic flow is approved, and
-browser E2E remains manual/lightweight until a framework dependency is approved.
+```powershell
+Set-Location F:\Maven\backend
+& F:\Maven\.venv\Scripts\python.exe -m pytest
+```
 
+Frontend checks:
+
+```powershell
+Set-Location F:\Maven\frontend
+npm run lint
+npm run build
+npm run test:e2e
+```
+
+## Deployment Guidance
+
+Prefer local workstation, on-prem server, or private VM deployment near the video sources. Replit or public hosted environments are suitable only for UI/mock demonstrations, not private RTSP feeds or evidence storage.
+
+Before real deployment:
+
+- run local preflight and full smoke,
+- verify Docker volume capacity for 24-hour frame retention,
+- configure private secrets outside Git,
+- run migrations explicitly,
+- confirm RTSP reachability from the host,
+- validate with 3-5 streams under realistic load,
+- review safety/privacy boundaries with a human owner.
+
+## Privacy and Secret Handling
+
+- Keep `RTSP_SOURCES_JSON`, API tokens, database passwords, model paths, and camera URLs out of Git.
+- Do not paste RTSP URLs, query tokens, private filesystem paths, or raw evidence source references into issues, commits, logs, or analyst summaries.
+- Store private frame files, sample videos, datasets, and model weights under ignored local paths such as `data/`.
+- Use structured references such as `source:<id>`, `observation:<id>`, `historical_record:<id>`, `movement_event:<id>`, and `analyst_alert:<id>` in exported evidence.
+
+The local retention policy is a 24h evidence-storage boundary by default.
+
+## Final Safety Reminder
+
+Maven/RavenClaw is an evidence-review and analyst-assistance MVP. All outputs require human review. The system must remain non-targeting, non-engagement, privacy-preserving, and bounded to structured evidence.
